@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import fse from 'fs-extra';
 import SpotifyWebApi from 'spotify-web-api-node';
-import { spotifyTrackIdRegex } from './utils.mjs';
+import { extractSpotifyTrackIds } from './utils.mjs';
 
 const BATCH_SIZE = 100;
 
@@ -17,9 +17,7 @@ export async function extractSpotifyTracksFromFile(filePath) {
   console.log(`Start extracting trackIds from ${filePath}`);
 
   const data = await fse.readFile(filePath, 'utf-8');
-  const spotifyTrackIDs = data.match(spotifyTrackIdRegex);
-
-  const spotifyTrackURIs = [...new Set(spotifyTrackIDs)];
+  const spotifyTrackURIs = extractSpotifyTrackIds(data);
 
   console.log(`Found ${spotifyTrackURIs.length} trackIds`);
 

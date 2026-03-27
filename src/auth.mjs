@@ -11,7 +11,6 @@ const scope =
 
 var app = express();
 
-
 app.get('/login', function (req, res) {
   function generateRandomString(length) {
     let result = '';
