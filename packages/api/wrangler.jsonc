@@ -1,0 +1,22 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "whatsapify-api",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-09",
+  "kv_namespaces": [
+    {
+      "binding": "KV",
+      // Local placeholder. Replace with your Cloudflare namespace ID before deployment.
+      "id": "00000000000000000000000000000000",
+    },
+  ],
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "whatsapify",
+      "migrations_dir": "migrations",
+      // Local placeholder. Replace with your Cloudflare database ID before deployment.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+    },
+  ],
+}

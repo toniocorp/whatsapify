@@ -1,45 +1,126 @@
-# Spotify playlist updater
+# Whatsapify
 
-## Overview
+Import Spotify tracks from WhatsApp chats or text files into a Spotify playlist. Generate contribution reports from exported WhatsApp chats.
 
-This project provides a node command-line tool to update your Spotify playlists with the content of a file or by searching a whatsapp channel.
+## Setup
 
-## Features
-
-- Extracts Spotify track IDs from whatsapp channel
-- Extracts Spotify tracks from a text file
-- Checks existing playlist for duplicates, only new tracks are added
-
-## Quickstart
+Use Node.js 22 or newer and pnpm 12.
 
 ```bash
-pnpm i
-
-# Fill your spotify credentials in .env
+pnpm install
 cp .env.template .env
-
-# Authenticate to spotify
-pnpm auth
-# Loads tracks from whatsapp channel search
-pnpm from-whatsapp
-# Loads tracks from data file
-pnpm from-file
+pnpm dev:cli
 ```
 
-> [!NOTE]
-> You need node to run this project, use the package manager of your taste
+Add your Spotify app credentials to `.env` and register the exact redirect URI in the Spotify dashboard. The default is `http://127.0.0.1:3000`. Set `SPOTIFY_PLAYLIST_ID` to the 22-character ID in the playlist's share URL. Authenticate with an account that can edit the playlist.
 
-## Spotify authentication
+Running the CLI without arguments opens the interactive wizard. For WhatsApp imports, choose **Select WhatsApp chat** to look up and save a chat ID. When prompted, scan the QR code using **Linked Devices** in the WhatsApp app. Imports can scan the recent messages you specify or all history available to the linked client.
 
-You need
+## Commands
 
-- a Spotify account
-- a Spotify app: You can follow the [official guide](https://developer.spotify.com/documentation/web-api/tutorials/getting-started#create-an-app) to create an app and get your Spotify credentials from the dashboard.
-- a playlist id: Copy the share link of the spotify playlist, the ID is the segment that follows the "playlist" argument in the URL (e.g., `https://open.spotify.com/playlist/3JOifD0AGqnfwpyv6BN8mj?si=71551b92cc95402d`).
+```bash
+pnpm dev:cli auth
+pnpm dev:cli from-file --file ./data.txt
+pnpm dev:cli from-whatsapp --limit 1000
+pnpm dev:cli analyze-contributions --file ./data.txt
+```
 
-> [!TIP]
-> The auth server is configured to use `http://localhost:3000` as redirect url, use the same value in your Spotify app
+The import commands use `.env` defaults for omitted arguments. Use `--playlist <id>` or `--chat <id>` to override those defaults. Contribution analysis writes `user_contributions.csv` and `detailed_contributions.txt` in the current directory.
 
-## Whatsapp authentication
+Spotify authentication saves the access token and refresh token in `.env`. If you authenticated with an older version and the existing access token expires, run `pnpm dev:cli auth` to obtain a refresh token.
 
-When the script asks for authentication with a QR code, use the Whatsapp application on your phone to add a linked device.
+## Workspace
+
+The workspace uses TypeScript 7 and builds packages in dependency order.
+
+| Package            | Responsibility                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------- |
+| `@whatsapify/core` | Parse WhatsApp exports, extract Spotify track IDs, summarize contributions, and update Spotify playlists. |
+| `@whatsapify/cli`  | Run commands and prompts, read files or WhatsApp messages, handle local Spotify login, and write reports. |
+| `@whatsapify/api`  | Run the Hono API on Cloudflare Workers and expose the OpenAPI contract.                                   |
+| `@whatsapify/ui`   | Run the Remix web app on its own Worker and call the API through a service binding.                       |
+
+Consumers import the public API from `@whatsapify/core`. Playlist updates take an access-token provider and a fetch function so each consumer supplies its own authentication and HTTP implementation.
+
+```bash
+pnpm lint
+pnpm format:check
+pnpm typecheck
+pnpm build
+pnpm dev:cli --help
+```
+
+## Cloudflare Worker API
+
+Start the Hono Worker locally with `pnpm dev:api`. The API accepts JSON request bodies and runs without filesystem access.
+
+| Method and route                                 | Input                                                                                                                                |
+| ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /health`                                    | Liveness check                                                                                                                       |
+| `POST /v1/exports/analyze`                       | A multipart `file` (up to 2 MiB) or JSON `{ "text": "WhatsApp export text" }`. Returns message counts and shared-link contributions. |
+| `POST /v1/tracks/extract`                        | `{ "text": "Text containing Spotify links" }`. Returns unique track IDs.                                                             |
+| `POST /v1/spotify/playlists/{playlistId}/tracks` | `{ "trackIds": ["..."] }` and a Spotify access token in the `Authorization: Bearer …` header.                                        |
+| `GET /openapi.json`                              | OpenAPI 3.0 schema                                                                                                                   |
+
+Open [Scalar](http://localhost:8787/docs) to browse and try the API routes. Export the schema with `curl --fail http://localhost:8787/openapi.json -o openapi.json`. Run the API tests with `pnpm --filter @whatsapify/api test`.
+
+The Worker uses local KV and D1 bindings during development. Replace the placeholder resource IDs in `packages/api/wrangler.jsonc` before deploying with `pnpm --filter @whatsapify/api deploy`. The current routes process uploads in memory, and the playlist route uses the caller's Spotify token for that request.
+
+### Stored messages
+
+Generate schema migrations with Drizzle Kit and apply them to the local D1 binding with Wrangler.
+
+```bash
+pnpm --filter @whatsapify/api db:generate
+pnpm --filter @whatsapify/api db:migrate:local
+```
+
+Copy `packages/api/.dev.vars.example` to `packages/api/.dev.vars` and set `API_TOKEN` for local development. Set `API_TOKEN` as a Worker secret in production. Send it in `Authorization: Bearer …` when calling message routes. To apply migrations to a configured Cloudflare database, use `pnpm --filter @whatsapify/api db:migrate:remote`.
+
+| Method and route           | Behavior                                                                                                                                                                                                      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/messages`        | Accepts `chatId`, `sourceMessageId`, `authorPseudo`, `body`, and an ISO 8601 `sentAt`. Returns `201` for a new message or `200` with the stored message when the same chat and source ID are submitted again. |
+| `GET /v1/messages`         | Lists messages in ingestion order. Supports `chatId`, `limit`, and `after` (the `nextCursor` from the previous page).                                                                                         |
+| `GET /v1/messages/{id}`    | Reads a stored message by its numeric database ID.                                                                                                                                                            |
+| `PATCH /v1/messages/{id}`  | Changes `body`, `authorPseudo`, or `sentAt`.                                                                                                                                                                  |
+| `DELETE /v1/messages/{id}` | Deletes a stored message and returns `204`.                                                                                                                                                                   |
+
+#### Message authors
+
+Messages return a stable `userId`, an `authorName` for display, and any Spotify track IDs found in the body. The API preserves line breaks and normalizes `sentAt` to UTC. The legacy `authorId` field is accepted as an input alias for `authorPseudo` and returns the display name for existing clients.
+
+WhatsApp aliases are exact, chat-scoped reconciliation keys. When a known user changes their pseudonym, send the new `authorPseudo` with that user's `userId`. If both pseudonyms already have provisional users, call `POST /v1/users/{userId}/merge` with `{ "sourceUserId": "…" }`. This transfers messages, aliases, and reactions to the target user. Confirm that the aliases belong to the same person before merging.
+
+The trusted `POST /v1/users/{userId}/google-profile` route accepts a verified Google `googleSubject` and a `preferredPseudo` using the API token. It is intended for a trusted caller after verification. The Worker does not perform Google sign-in yet. Once linked, message responses use the preferred pseudonym for both existing and new messages. The original WhatsApp pseudonym stays in D1 for reconciliation.
+
+D1 can store one reaction per user per message. WhatsApp text exports currently provide no reaction events, so the existing import flow leaves reactions empty.
+
+#### Chats and participants
+
+Register a chat with `POST /v1/chats`, sending its `name` and WhatsApp `whatsappId`. Use the returned internal `id` as `chatId` when creating a message or uploading an export. List chats with `GET /v1/chats`, and read, update, or delete an unused chat at `/v1/chats/{chatId}`.
+
+`GET /v1/chats/{chatId}/participants` lists users who have posted in that chat. D1 adds them as messages are inserted and retains their participation if they leave the group or their messages are deleted. The endpoint does not read the current WhatsApp roster.
+
+The chat migration preserves existing `chatId` values and uses each as the initial name and WhatsApp ID. Update those values with `PATCH /v1/chats/{chatId}` if the original key was a label. Chat listing and participant listing support `limit` and the `after` cursor.
+
+#### Upload a WhatsApp export
+
+`POST /v1/messages/import` accepts a complete UTF-8 WhatsApp text export as multipart form data. Use the API token and send a `file` up to 2 MiB, a registered internal `chatId`, and the export's IANA `timeZone`, such as `Europe/Brussels`. Set `dateOrder` to `MDY` for month-first exports. It defaults to `DMY`. For an hour repeated when clocks go back, `overlap` chooses `earlier` (the default) or `later`. An invalid timestamp or a local time skipped when clocks go forward returns `422` before anything is written.
+
+Use `POST /v1/exports/analyze` to preview a file. Use `POST /v1/messages/import` to save it to D1 so it appears in `GET /v1/messages`.
+
+The import creates missing authors and skips duplicates by chat, resolved user, UTC timestamp, and message body. It returns a small JSON status such as `{"status":"completed","inserted":125,"duplicates":4}`. Apply the latest local D1 migration before using the endpoint. The upload form is available in Scalar under **Messages**.
+
+## Web UI
+
+Run `pnpm dev:ui` and open [http://localhost:8788](http://localhost:8788). This builds the Remix app with Vite and runs the UI and API Workers in one local Wrangler session. The UI shares the API package's local Wrangler state directory.
+
+The signed-in dashboard checks API health through the server-side `API` service binding. It uses Tailwind CSS and shadcn/ui with Base UI primitives. The single health call uses a small binding adapter, so there is no generated client to maintain.
+
+To deploy the UI separately, deploy the API Worker first, then run `pnpm --filter @whatsapify/ui deploy`. The UI Wrangler config expects the API Worker to be named `whatsapify-api`.
+
+### Google sign-in
+
+Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. The checked-in example lists the required settings.
+
+For a deployed UI, use its HTTPS callback URL as `GOOGLE_REDIRECT_URI` and register the same URL with Google. Set `GOOGLE_CLIENT_SECRET` and `SESSION_SECRET` as secrets on the UI Worker.

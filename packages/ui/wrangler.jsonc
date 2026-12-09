@@ -1,0 +1,16 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "whatsapify-ui",
+  "main": "./worker/index.ts",
+  "compatibility_date": "2026-12-09",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": {
+    "directory": "./build/client",
+  },
+  "services": [
+    {
+      "binding": "API",
+      "service": "whatsapify-api",
+    },
+  ],
+}

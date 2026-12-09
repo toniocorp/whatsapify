@@ -2,3 +2,12 @@
 node_modules
 .wwebjs_auth
 .wwebjs_cache
+dist/
+.env.*.tmp
+user_contributions.csv
+detailed_contributions.txt
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+/packages/ui/build/

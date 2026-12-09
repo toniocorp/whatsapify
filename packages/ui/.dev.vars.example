@@ -1,0 +1,7 @@
+# Google Cloud OAuth client type: Web application.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+GOOGLE_REDIRECT_URI=http://localhost:8788/auth/google/callback
+# Generate a session secret with: openssl rand -hex 32
+SESSION_SECRET=
+AUTHORIZED_USERS=
