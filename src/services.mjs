@@ -17,7 +17,15 @@ export async function extractSpotifyTracksFromFile(filePath) {
   console.log(`Start extracting trackIds from ${filePath}`);
 
   const data = await fse.readFile(filePath, 'utf-8');
+<<<<<<< HEAD
   const spotifyTrackURIs = extractSpotifyTrackIds(data);
+=======
+  const spotifyTrackMatches = [...data.matchAll(spotifyTrackIdRegex)];
+  
+  const spotifyTrackURIs = [...new Set(
+    spotifyTrackMatches.map(match => match[1])
+  )];
+>>>>>>> 1233b51245f84155ccf93545ea592fef741c8e95
 
   console.log(`Found ${spotifyTrackURIs.length} trackIds`);
 

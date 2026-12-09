@@ -7,6 +7,10 @@ import {
   addTracksToPlaylist,
   extractSpotifyTracksFromFile,
 } from './services.mjs';
+<<<<<<< HEAD
+=======
+import { ContributionParser } from './parse_contributions.mjs';
+>>>>>>> 1233b51245f84155ccf93545ea592fef741c8e95
 import whatsapp from 'whatsapp-web.js';
 import qrcode from 'qrcode-terminal';
 import { extractSpotifyTrackIds } from './utils.mjs';
@@ -45,6 +49,13 @@ async function startWizard() {
             { name: 'Select WhatsApp chat', value: 'select-chat' },
             { name: 'Import tracks from WhatsApp', value: 'from-whatsapp' },
             { name: 'Import tracks from file', value: 'from-file' },
+<<<<<<< HEAD
+=======
+            {
+              name: 'Analyze user contributions',
+              value: 'analyze-contributions',
+            },
+>>>>>>> 1233b51245f84155ccf93545ea592fef741c8e95
             { name: 'Exit', value: 'exit' },
           ],
         },
@@ -68,6 +79,9 @@ async function startWizard() {
             break;
           case 'from-file':
             await handleFile();
+            break;
+          case 'analyze-contributions':
+            await handleAnalyzeContributions();
             break;
         }
       } catch (error) {
@@ -96,6 +110,9 @@ async function startWizard() {
             break;
           case 'from-file':
             await handleFile();
+            break;
+          case 'analyze-contributions':
+            await handleAnalyzeContributions();
             break;
         }
       }
@@ -570,7 +587,11 @@ async function handleFile() {
         type: 'input',
         name: 'file',
         message: 'Enter the path to the file containing Spotify track URLs:',
+<<<<<<< HEAD
         default: process.env.DATA_FILE || './data.txt',
+=======
+        default: process.env.DATA_FILE || undefined,
+>>>>>>> 1233b51245f84155ccf93545ea592fef741c8e95
         validate: async (input) => {
           if (!input) return 'File path is required';
           try {
@@ -607,4 +628,70 @@ async function handleFile() {
   }
 }
 
+<<<<<<< HEAD
+=======
+async function handleAnalyzeContributions() {
+  const spinner = ora();
+  try {
+    const answers = await inquirer.prompt([
+      {
+        type: 'input',
+        name: 'file',
+        message: 'Enter the path to the WhatsApp chat export file:',
+        default: process.env.DATA_FILE || 'data.txt',
+        validate: async (input) => {
+          if (!input) return 'File path is required';
+          try {
+            await fse.access(input);
+            return true;
+          } catch {
+            return 'File does not exist or is not accessible';
+          }
+        },
+      },
+    ]);
+
+    spinner.start(`Analyzing user contributions from ${answers.file}...`);
+
+    const parser = new ContributionParser();
+    parser.parseFile(answers.file);
+
+    spinner.succeed('User contribution analysis completed successfully! ✨\n');
+
+    // Ask if user wants to save the file path
+    const { saveToEnv } = await inquirer.prompt([
+      {
+        type: 'confirm',
+        name: 'saveToEnv',
+        message: 'Would you like to save this file path as default in .env?',
+        default: true,
+      },
+    ]);
+
+    if (saveToEnv) {
+      const envFilePath = '.env';
+      const newEnvContent = `DATA_FILE=${answers.file}`;
+
+      try {
+        const data = await fse.readFile(envFilePath, 'utf8');
+        if (data.includes('DATA_FILE=')) {
+          const updatedData = data.replace(/DATA_FILE=.*/g, newEnvContent);
+          await fse.outputFile(envFilePath, updatedData);
+        } else {
+          await fse.appendFile(envFilePath, `\n${newEnvContent}`);
+        }
+        // Reload environment variables after saving
+        await reloadEnv();
+        console.log('✅ File path saved as default in .env file');
+      } catch (err) {
+        console.error('❌ Error saving to .env:', err.message);
+      }
+    }
+  } catch (error) {
+    spinner.fail('Error during contribution analysis');
+    throw error;
+  }
+}
+
+>>>>>>> 1233b51245f84155ccf93545ea592fef741c8e95
 program.parse();
