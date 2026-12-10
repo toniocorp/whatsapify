@@ -10,17 +10,15 @@
   "kv_namespaces": [
     {
       "binding": "KV",
-      // Local placeholder. Replace with your Cloudflare namespace ID before deployment.
-      "id": "00000000000000000000000000000000",
+      "id": "1ec5c93411be43118e494b721c4718bd",
     },
   ],
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "whatsapify",
-      "migrations_dir": "migrations",
-      // Local placeholder. Replace with your Cloudflare database ID before deployment.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "whatsapify_db",
+      "migrations_dir": "migrations",      
+      "database_id": "950fa126-ab6a-4e64-b9e4-538d03e04c99",
     },
   ],
 }
