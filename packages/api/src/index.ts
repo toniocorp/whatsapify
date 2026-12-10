@@ -29,6 +29,8 @@ import { requireApiToken } from './message-auth.js';
 import { registerMessageRoutes } from './messages/routes.js';
 import { rewindService } from './rewind/service.js';
 import { registerTrackRoutes } from './tracks/routes.js';
+import { spotifyTokenService } from './spotify-token.js';
+import { trackService } from './tracks/service.js';
 import { registerUserRoutes } from './users/routes.js';
 
 class SpotifyAuthenticationError extends Error {}
@@ -187,4 +189,52 @@ app.doc('/openapi.json', {
 
 app.get('/docs', Scalar({ url: '/openapi.json', pageTitle: 'Whatsapify API' }));
 
-export default app;
+const syncLockKey = 'spotify:sync:lock';
+const syncResultKey = 'spotify:sync:last-result';
+
+async function runSpotifySync(env: WorkerEnv['Bindings']) {
+  const runId = crypto.randomUUID();
+  if (await env.KV.get(syncLockKey)) return { skipped: true as const };
+  await env.KV.put(syncLockKey, runId, { expirationTtl: 10 * 60 });
+
+  const startedAt = new Date().toISOString();
+  try {
+    const service = trackService(env.DB, spotifyTokenService(env), env.KV);
+    const trackSync = await service.syncAll(undefined, 25);
+    const genres = await service.syncGenres(undefined, 25);
+    const result = {
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      tracks: {
+        synced: trackSync.synced,
+        failed: trackSync.failed,
+        remaining: trackSync.remaining,
+      },
+      genres,
+    };
+    await env.KV.put(syncResultKey, JSON.stringify({ lastRunAt: result.finishedAt, result }), {
+      expirationTtl: 7 * 24 * 60 * 60,
+    });
+    return result;
+  } catch (error) {
+    const result = {
+      startedAt,
+      finishedAt: new Date().toISOString(),
+      error: error instanceof Error ? error.message : String(error),
+    };
+    await env.KV.put(syncResultKey, JSON.stringify({ lastRunAt: result.finishedAt, result }), {
+      expirationTtl: 7 * 24 * 60 * 60,
+    });
+    console.error('Scheduled Spotify sync failed.', result);
+    return result;
+  } finally {
+    await env.KV.delete(syncLockKey);
+  }
+}
+
+export default {
+  fetch: app.fetch,
+  async scheduled(_controller: ScheduledController, env: WorkerEnv['Bindings']) {
+    await runSpotifySync(env);
+  },
+} satisfies ExportedHandler<WorkerEnv['Bindings']>;

@@ -51,6 +51,8 @@ function present(
 export type SpotifyAccessTokenProvider = (forceRefresh?: boolean) => Promise<string>;
 
 const spotifyRequestIntervalMs = 250;
+const failedTrackTtlSeconds = 24 * 60 * 60;
+const failedArtistGenreTtlSeconds = 24 * 60 * 60;
 
 function createSpotifyRateLimitedFetcher(): SpotifyTrackFetcher {
   let queue = Promise.resolve();
@@ -75,7 +77,11 @@ function createSpotifyRateLimitedFetcher(): SpotifyTrackFetcher {
   };
 }
 
-export function trackService(binding: D1Database, getAccessToken?: SpotifyAccessTokenProvider) {
+export function trackService(
+  binding: D1Database,
+  getAccessToken?: SpotifyAccessTokenProvider,
+  syncState?: KVNamespace,
+) {
   const db = drizzle(binding);
   const spotifyFetcher = createSpotifyRateLimitedFetcher();
 
@@ -174,7 +180,14 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
   async function ensure(ids: string[], limit = Number.POSITIVE_INFINITY, tolerateErrors = false) {
     const uniqueIds = [...new Set(ids)];
     const existing = await read(uniqueIds);
-    const missing = uniqueIds.filter((id) => !existing.some((track) => track.id === id));
+    const missingCandidates = uniqueIds.filter((id) => !existing.some((track) => track.id === id));
+    const failedKeys = syncState
+      ? await Promise.all(
+          missingCandidates.map(async (id) => [id, await syncState.get(`spotify:failed:track:${id}`)] as const),
+        )
+      : [];
+    const failedIds = new Set(failedKeys.filter(([, value]) => value !== null).map(([id]) => id));
+    const missing = missingCandidates.filter((id) => !failedIds.has(id));
     if (missing.length && !getAccessToken) {
       throw new Error('Spotify client credentials are not configured.');
     }
@@ -199,6 +212,9 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
         }
         if (!tolerateErrors) throw error;
         failed.push(id);
+        await syncState?.put(`spotify:failed:track:${id}`, error instanceof Error ? error.message : String(error), {
+          expirationTtl: failedTrackTtlSeconds,
+        });
         console.error('Spotify track sync failed.', {
           trackId: id,
           error: error instanceof Error ? error.message : String(error),
@@ -209,7 +225,7 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
       tracks: await read(uniqueIds),
       synced: batch.length - failed.length,
       failed,
-      remaining: missing.length - batch.length + failed.length,
+      remaining: missingCandidates.length - batch.length + failed.length,
     };
   }
 
@@ -224,11 +240,28 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
       (artist) =>
         artistIds.has(artist.id) && (artist.genres === null || artist.genres.trim() === ''),
     );
-    const batch = missingGenres.slice(0, limit);
+    const genreCandidates = syncState
+      ? (
+          await Promise.all(
+            missingGenres.map(
+              async (artist) =>
+                [
+                  artist,
+                  await syncState.get(`spotify:failed:artist-genre:${artist.id}`),
+                ] as const,
+            ),
+          )
+        )
+          .filter(([, value]) => value === null)
+          .map(([artist]) => artist)
+      : missingGenres;
+    const batch = genreCandidates.slice(0, limit);
     let synced = 0;
     let failed = 0;
 
     for (const artist of batch) {
+      const failedKey = `spotify:failed:artist-genre:${artist.id}`;
+      if (syncState && (await syncState.get(failedKey)) !== null) continue;
       try {
         const details = await fetchSpotifyArtist(artist.id, token, spotifyFetcher);
         await db
@@ -243,15 +276,19 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
           })
           .where(eq(artists.id, artist.id));
         synced++;
+        await syncState?.delete(failedKey);
       } catch (error) {
         failed++;
+        await syncState?.put(failedKey, error instanceof Error ? error.message : String(error), {
+          expirationTtl: failedArtistGenreTtlSeconds,
+        });
         console.error('Spotify artist genre sync failed.', {
           artistId: artist.id,
           error: error instanceof Error ? error.message : String(error),
         });
       }
     }
-    return { synced, failed, remaining: missingGenres.length - synced };
+    return { synced, failed, remaining: genreCandidates.length - synced };
   }
 
   async function syncMusicBrainzGenres(trackIds: string[], limit: number) {

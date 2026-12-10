@@ -190,6 +190,26 @@ const artistGenresSync = createRoute({
   },
 });
 
+const syncStatus = createRoute({
+  method: 'get',
+  path: '/v1/messages/tracks/sync/status',
+  tags: ['Messages'],
+  summary: 'Get the latest background Spotify sync result',
+  security: [{ apiBearer: [] }],
+  responses: {
+    200: {
+      description: 'Latest sync result, or null if no scheduled sync has run',
+      content: json(
+        z.object({
+          lastRunAt: z.string().nullable(),
+          result: z.unknown().nullable(),
+        }),
+      ),
+    },
+    ...messageAuthErrors,
+  },
+});
+
 const musicBrainzSync = createRoute({
   method: 'post',
   path: '/v1/messages/tracks/musicbrainz-sync',
@@ -305,6 +325,7 @@ export function registerTrackRoutes(app: OpenAPIHono<WorkerEnv>) {
       const result = await trackService(
         context.env.DB,
         spotifyTokenService(context.env),
+        context.env.KV,
       ).syncAll(body.chatId, body.limit);
       return context.json(result, 200);
     } catch (error) {
@@ -357,6 +378,7 @@ export function registerTrackRoutes(app: OpenAPIHono<WorkerEnv>) {
       const result = await trackService(
         context.env.DB,
         spotifyTokenService(context.env),
+        context.env.KV,
       ).syncGenres(body.chatId, body.limit);
       return context.json(result, 200);
     } catch (error) {
@@ -389,6 +411,22 @@ export function registerTrackRoutes(app: OpenAPIHono<WorkerEnv>) {
         },
         502,
       );
+    }
+  });
+  app.openapi(syncStatus, async (context) => {
+    const raw = await context.env.KV.get('spotify:sync:last-result');
+    if (!raw) return context.json({ lastRunAt: null, result: null }, 200);
+    try {
+      const value = JSON.parse(raw) as { lastRunAt?: unknown; result?: unknown };
+      return context.json(
+        {
+          lastRunAt: typeof value.lastRunAt === 'string' ? value.lastRunAt : null,
+          result: value.result ?? null,
+        },
+        200,
+      );
+    } catch {
+      return context.json({ lastRunAt: null, result: null }, 200);
     }
   });
   app.openapi(musicBrainzSync, async (context) => {
