@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title>Whatsapify</title>
+  <rect width="64" height="64" rx="16" fill="#8fe388"/>
+  <g fill="none" stroke="#0b1710" stroke-linecap="round" stroke-width="4">
+    <path d="M16 28v8"/>
+    <path d="M23 22v20"/>
+    <path d="M30 27v10"/>
+    <path d="M37 18v28"/>
+    <path d="M44 25v14"/>
+    <path d="M51 29v6"/>
+  </g>
+</svg>

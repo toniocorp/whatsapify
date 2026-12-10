@@ -5,7 +5,7 @@ import stylesheet from './app.css?url';
 
 export const links: LinksFunction = () => [
   { rel: 'stylesheet', href: stylesheet },
-  { rel: 'icon', href: 'data:,' },
+  { rel: 'icon', type: 'image/svg+xml', href: '/favicon.svg' },
 ];
 
 export default function App() {
