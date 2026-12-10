@@ -17,8 +17,24 @@
     {
       "binding": "DB",
       "database_name": "whatsapify_db",
-      "migrations_dir": "migrations",      
+      "migrations_dir": "migrations",
       "database_id": "950fa126-ab6a-4e64-b9e4-538d03e04c99",
     },
   ],
+  "observability": {
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true,
+    },
+    "traces": {
+      "enabled": false,
+      "head_sampling_rate": 1,
+      "persist": true,
+    },
+    "issue_detection": {
+      "enabled": false,
+    },
+  },
 }
