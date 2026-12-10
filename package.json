@@ -8,10 +8,11 @@
     "build": "pnpm -r build",
     "typecheck": "pnpm --filter @whatsapify/core build && pnpm -r typecheck",
     "lint": "oxlint",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check"
+    "format": "oxlint --fix && oxfmt",
+    "format:check": "oxlint && oxfmt --check"
   },
   "devDependencies": {
+    "orval": "^8.52.0",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "typescript": "^7.0.2"

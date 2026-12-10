@@ -16,7 +16,7 @@ export async function googleAuthorizationUrl({ clientId, redirectUri }: GoogleCl
     client_id: clientId,
     redirect_uri: redirectUri,
     response_type: 'code',
-    scope: 'openid profile',
+    scope: 'openid profile email',
     state,
     code_challenge: base64Url(new Uint8Array(digest)),
     code_challenge_method: 'S256',
@@ -99,7 +99,13 @@ export async function fetchGoogleUser(
   );
   if (typeof accessToken !== 'string' || !accessToken) throw new GoogleSignInError('token', 200);
 
-  const { sub, name } = await googleJson<{ sub?: unknown; name?: unknown }>(
+  const { sub, name, given_name: givenName, family_name: familyName, email } = await googleJson<{
+    sub?: unknown;
+    name?: unknown;
+    given_name?: unknown;
+    family_name?: unknown;
+    email?: unknown;
+  }>(
     fetcher,
     'https://openidconnect.googleapis.com/v1/userinfo',
     { headers: { Authorization: 'Bearer ' + accessToken } },
@@ -110,5 +116,8 @@ export async function fetchGoogleUser(
   return {
     googleSubject: sub,
     name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : 'Google user',
+    givenName: typeof givenName === 'string' ? givenName.trim().slice(0, 100) : '',
+    familyName: typeof familyName === 'string' ? familyName.trim().slice(0, 100) : '',
+    email: typeof email === 'string' && email.trim() ? email.trim() : undefined,
   };
 }

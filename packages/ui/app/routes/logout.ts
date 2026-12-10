@@ -1,5 +1,5 @@
-import type { ActionFunctionArgs } from '@remix-run/cloudflare';
-import { redirect } from '@remix-run/cloudflare';
+import { redirect } from 'react-router';
+import type { ActionFunctionArgs } from 'react-router';
 
 import { clearUser } from '@/lib/auth.server';
 
@@ -11,7 +11,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
   }
 
   const headers = new Headers({ 'Cache-Control': 'no-store' });
-  const cookie = await clearUser(request, context.auth);
+  const cookie = await clearUser(request, context.auth ?? {});
   if (cookie) headers.set('Set-Cookie', cookie);
   return redirect('/', { headers });
 }

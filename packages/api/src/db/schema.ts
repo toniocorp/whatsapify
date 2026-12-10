@@ -92,3 +92,42 @@ export const messageReactions = sqliteTable(
     index('message_reactions_user_idx').on(table.userId),
   ],
 );
+
+export const artists = sqliteTable('artists', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  href: text('href'),
+  uri: text('uri'),
+  imageUrl: text('image_url'),
+  genres: text('genres'),
+  fetchedAt: text('fetched_at').notNull(),
+});
+
+export const tracks = sqliteTable('tracks', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  albumId: text('album_id'),
+  albumName: text('album_name').notNull(),
+  albumImageUrl: text('album_image_url'),
+  durationMs: integer('duration_ms').notNull(),
+  explicit: integer('explicit', { mode: 'boolean' }).notNull(),
+  popularity: integer('popularity').notNull(),
+  previewUrl: text('preview_url'),
+  href: text('href'),
+  uri: text('uri'),
+  fetchedAt: text('fetched_at').notNull(),
+});
+
+export const trackArtists = sqliteTable(
+  'track_artists',
+  {
+    trackId: text('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    artistId: text('artist_id')
+      .notNull()
+      .references(() => artists.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.trackId, table.artistId] })],
+);

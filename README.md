@@ -77,13 +77,19 @@ pnpm --filter @whatsapify/api db:migrate:local
 
 Copy `packages/api/.dev.vars.example` to `packages/api/.dev.vars` and set `API_TOKEN` for local development. Set `API_TOKEN` as a Worker secret in production. Send it in `Authorization: Bearer …` when calling message routes. To apply migrations to a configured Cloudflare database, use `pnpm --filter @whatsapify/api db:migrate:remote`.
 
-| Method and route           | Behavior                                                                                                                                                                                                      |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /v1/messages`        | Accepts `chatId`, `sourceMessageId`, `authorPseudo`, `body`, and an ISO 8601 `sentAt`. Returns `201` for a new message or `200` with the stored message when the same chat and source ID are submitted again. |
-| `GET /v1/messages`         | Lists messages in ingestion order. Supports `chatId`, `limit`, and `after` (the `nextCursor` from the previous page).                                                                                         |
-| `GET /v1/messages/{id}`    | Reads a stored message by its numeric database ID.                                                                                                                                                            |
-| `PATCH /v1/messages/{id}`  | Changes `body`, `authorPseudo`, or `sentAt`.                                                                                                                                                                  |
-| `DELETE /v1/messages/{id}` | Deletes a stored message and returns `204`.                                                                                                                                                                   |
+| Method and route                | Behavior                                                                                                                                                                                                      |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /v1/messages`             | Accepts `chatId`, `sourceMessageId`, `authorPseudo`, `body`, and an ISO 8601 `sentAt`. Returns `201` for a new message or `200` with the stored message when the same chat and source ID are submitted again. |
+| `GET /v1/messages`              | Lists messages in ingestion order. Supports `chatId`, `limit`, and `after` (the `nextCursor` from the previous page).                                                                                         |
+| `GET /v1/messages/{id}`         | Reads a stored message by its numeric database ID.                                                                                                                                                            |
+| `PATCH /v1/messages/{id}`       | Changes `body`, `authorPseudo`, or `sentAt`.                                                                                                                                                                  |
+| `DELETE /v1/messages/{id}`      | Deletes a stored message and returns `204`.                                                                                                                                                                   |
+| `GET /v1/messages/{id}/tracks`  | Fetches and stores Spotify metadata for every Spotify track link in one message.                                                                                                                              |
+| `POST /v1/messages/tracks/sync` | Fetches and stores missing Spotify metadata from every stored message; optionally accepts `{ "chatId": "…" }`. Uses a KV-cached Spotify Client Credentials access token renewed when it expires.                  |
+| `GET /v1/spotify/tracks`        | Lists stored Spotify tracks with `limit` and `after` pagination.                                                                                                                                              |
+| `GET /v1/spotify/tracks/{id}`   | Returns one stored Spotify track.                                                                                                                                                                             |
+| `GET /v1/spotify/artists`       | Lists stored Spotify artists with `limit` and `after` pagination.                                                                                                                                             |
+| `GET /v1/spotify/artists/{id}`  | Returns one stored Spotify artist.                                                                                                                                                                            |
 
 #### Message authors
 
@@ -113,14 +119,14 @@ The import creates missing authors and skips duplicates by chat, resolved user, 
 
 ## Web UI
 
-Run `pnpm dev:ui` and open [http://localhost:8788](http://localhost:8788). This builds the Remix app with Vite and runs the UI and API Workers in one local Wrangler session. The UI shares the API package's local Wrangler state directory.
+Run `pnpm dev:ui` and open [http://localhost:8788](http://localhost:8788). This builds the UI SSR bundle and starts it through Wrangler so `.dev.vars` is available. Start the API separately with `pnpm dev:api` when local API access is needed.
 
-The signed-in dashboard checks API health through the server-side `API` service binding. It uses Tailwind CSS and shadcn/ui with Base UI primitives. The single health call uses a small binding adapter, so there is no generated client to maintain.
+The signed-in dashboard checks API health through server-side HTTP requests to `WHATSAPIFY_API_URL`. It uses Tailwind CSS and shadcn/ui with Base UI primitives.
 
-To deploy the UI separately, deploy the API Worker first, then run `pnpm --filter @whatsapify/ui deploy`. The UI Wrangler config expects the API Worker to be named `whatsapify-api`.
+To deploy the UI separately, deploy the API Worker first, then set `WHATSAPIFY_API_URL` to its HTTPS URL before deploying the UI.
 
 ### Google sign-in
 
-Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. The checked-in example lists the required settings.
+Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. Set `AUTHORIZED_USERS` and/or `ADMIN_USERS` to comma-separated lists of allowed email addresses; matching is case-insensitive and the lists are combined. If both are omitted, sign-in remains unrestricted. The checked-in example lists the required settings.
 
 For a deployed UI, use its HTTPS callback URL as `GOOGLE_REDIRECT_URI` and register the same URL with Google. Set `GOOGLE_CLIENT_SECRET` and `SESSION_SECRET` as secrets on the UI Worker.

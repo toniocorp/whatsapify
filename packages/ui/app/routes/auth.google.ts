@@ -1,11 +1,11 @@
-import type { LoaderFunctionArgs } from '@remix-run/cloudflare';
-import { redirect } from '@remix-run/cloudflare';
+import { redirect } from 'react-router';
+import type { LoaderFunctionArgs } from 'react-router';
 
 import { googleConfig, startLogin } from '@/lib/auth.server';
 import { googleAuthorizationUrl } from '@/lib/google.server';
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const config = googleConfig(request, context.auth);
+  const config = googleConfig(request, context.auth ?? {});
   const headers = new Headers({ 'Cache-Control': 'no-store' });
   if (!config) return redirect('/?login=unavailable', { headers });
 

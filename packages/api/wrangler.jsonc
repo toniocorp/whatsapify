@@ -3,6 +3,10 @@
   "name": "whatsapify-api",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-09",
+  "compatibility_flags": [
+    "nodejs_compat",
+    "no_handle_cross_request_promise_resolution",
+  ],
   "kv_namespaces": [
     {
       "binding": "KV",

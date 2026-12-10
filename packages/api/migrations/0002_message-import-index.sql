@@ -1,1 +1,0 @@
-CREATE INDEX `messages_import_match_idx` ON `messages` (`chat_id`,`user_id`,`sent_at`);

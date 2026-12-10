@@ -8,6 +8,53 @@ import { userService } from './service.js';
 
 const params = z.object({ userId: userIdSchema });
 const security = [{ apiBearer: [] }];
+const list = createRoute({
+  method: 'get',
+  path: '/v1/users',
+  tags: ['Users'],
+  summary: 'List message and Google-linked user identities',
+  security,
+  responses: {
+    200: {
+      description: 'Users',
+      content: json(z.array(z.object({
+        id: userIdSchema,
+        preferredPseudo: z.string().nullable(),
+        aliases: z.array(z.string()),
+      }))),
+    },
+    ...messageAuthErrors,
+  },
+});
+const reconcile = createRoute({
+  method: 'post',
+  path: '/v1/users/reconcile',
+  tags: ['Users'],
+  summary: 'Link a Google profile to an unambiguous message identity',
+  security,
+  request: {
+    body: {
+      required: true,
+      content: json(z.strictObject({
+        googleSubject: z.string().trim().min(1).max(255),
+        firstName: z.string().trim().max(100),
+        lastName: z.string().trim().max(100),
+      })),
+    },
+  },
+  responses: {
+    200: {
+      description: 'Reconciliation result',
+      content: json(z.object({
+        status: z.enum(['linked', 'choose', 'new']),
+        userId: userIdSchema,
+        candidates: z.array(z.object({ userId: userIdSchema, names: z.array(z.string()) })),
+      })),
+    },
+    ...inputErrors,
+    ...messageAuthErrors,
+  },
+});
 const merge = createRoute({
   method: 'post',
   path: '/v1/users/{userId}/merge',
@@ -56,7 +103,15 @@ const linkProfile = createRoute({
 });
 
 export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
+  app.use('/v1/users', requireApiToken);
   app.use('/v1/users/*', requireApiToken);
+
+  app.openapi(list, async (context) => context.json(await userService(context.env.DB).list(), 200));
+
+  app.openapi(reconcile, async (context) => {
+    const result = await userService(context.env.DB).reconcileGoogleProfile(context.req.valid('json'));
+    return context.json(result, 200);
+  });
 
   app.openapi(merge, async (context) => {
     const { userId } = context.req.valid('param');

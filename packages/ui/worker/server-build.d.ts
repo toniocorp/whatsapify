@@ -1,4 +1,4 @@
 declare module '*build/server/index.js' {
-  const build: import('@remix-run/cloudflare').ServerBuild;
+  const build: import('react-router').ServerBuild;
   export = build;
 }

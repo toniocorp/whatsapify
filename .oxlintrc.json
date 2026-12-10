@@ -12,7 +12,13 @@
       }
     ],
     "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }],
+    "react/only-export-components": [
+      "warn",
+      {
+        "allowConstantExport": true,
+        "allowExportNames": ["meta", "links", "headers", "loader", "action"]
+      }
+    ],
     "sort-imports": ["error", { "ignoreDeclarationSort": true }]
   }
 }

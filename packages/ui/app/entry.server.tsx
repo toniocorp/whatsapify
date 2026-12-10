@@ -1,5 +1,5 @@
-import type { EntryContext } from '@remix-run/cloudflare';
-import { RemixServer } from '@remix-run/react';
+import type { EntryContext } from 'react-router';
+import { ServerRouter } from 'react-router';
 import { renderToReadableStream } from 'react-dom/server';
 
 export default async function handleRequest(
@@ -8,7 +8,7 @@ export default async function handleRequest(
   headers: Headers,
   context: EntryContext,
 ) {
-  const stream = await renderToReadableStream(<RemixServer context={context} url={request.url} />, {
+  const stream = await renderToReadableStream(<ServerRouter context={context} url={request.url} />, {
     signal: request.signal,
   });
   headers.set('Content-Type', 'text/html; charset=utf-8');

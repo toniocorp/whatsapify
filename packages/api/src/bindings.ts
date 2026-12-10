@@ -3,5 +3,7 @@ export type WorkerEnv = {
     KV: KVNamespace;
     DB: D1Database;
     API_TOKEN?: string;
+    SPOTIFY_CLIENT_ID?: string;
+    SPOTIFY_CLIENT_SECRET?: string;
   };
 };

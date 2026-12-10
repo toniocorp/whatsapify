@@ -7,5 +7,6 @@
     "newlinesBetween": true,
     "order": "asc",
     "sortSideEffects": false
-  }
+  },
+  "sortTailwindcss": true
 }

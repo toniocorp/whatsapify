@@ -1,4 +1,4 @@
-import { createCookieSessionStorage } from '@remix-run/cloudflare';
+import { createCookieSessionStorage } from 'react-router';
 
 const callbackPath = '/auth/google/callback';
 const sessionMaxAge = 8 * 60 * 60;
@@ -9,9 +9,20 @@ export interface AuthBindings {
   GOOGLE_CLIENT_SECRET?: string;
   GOOGLE_REDIRECT_URI?: string;
   SESSION_SECRET?: string;
+  API_TOKEN?: string;
+  REWIND_CHAT_ID?: string;
+  AUTHORIZED_USERS?: string;
+  ADMIN_USERS?: string;
 }
 
-type User = { googleSubject: string; name: string };
+export type ReconciliationCandidate = { userId: string; names: string[] };
+export type User = {
+  googleSubject: string;
+  name: string;
+  email?: string;
+  apiUserId?: string;
+  reconciliation?: { candidates: ReconciliationCandidate[] };
+};
 type LoginState = { state: string; verifier: string; expiresAt: number };
 type UserSession = { user: User; expiresAt: number };
 
@@ -50,7 +61,7 @@ function sessionSecret(env: AuthBindings) {
   return secret && secret.length >= 32 ? secret : undefined;
 }
 
-export function googleConfig(request: Request, env: AuthBindings) {
+export function googleConfig(request: Request, env: AuthBindings = {}) {
   const clientId = env.GOOGLE_CLIENT_ID;
   const clientSecret = env.GOOGLE_CLIENT_SECRET;
   const secret = sessionSecret(env);
@@ -77,14 +88,49 @@ export function googleConfig(request: Request, env: AuthBindings) {
   return { clientId, clientSecret, secret, redirectUri: redirect.href };
 }
 
-export async function getUser(request: Request, env: AuthBindings): Promise<User | undefined> {
+export async function getUser(request: Request, env: AuthBindings = {}): Promise<User | undefined> {
   const secret = sessionSecret(env);
   if (!secret) return undefined;
 
   const storage = sessionStorage(request, secret);
   const session = await storage.getSession(request.headers.get('Cookie'));
   const expiresAt = session.get('expiresAt');
-  if (typeof expiresAt === 'number' && expiresAt > Date.now()) return session.get('user');
+  const user = session.get('user');
+  if (
+    typeof expiresAt === 'number' &&
+    expiresAt > Date.now() &&
+    isAuthorizedUser(user?.email, env.AUTHORIZED_USERS, env.ADMIN_USERS)
+  )
+    return user;
+}
+
+export function isAuthorizedUser(
+  email: string | undefined,
+  authorizedUsers: string | undefined,
+  adminUsers: string | undefined,
+) {
+  const userLists = [authorizedUsers, adminUsers].filter(
+    (users): users is string => users !== undefined,
+  );
+  if (userLists.length === 0) return true;
+  if (!email) return false;
+
+  const normalizedEmail = email.trim().toLowerCase();
+  return userLists.some((users) =>
+    users
+      .split(',')
+      .map((user) => user.trim().toLowerCase())
+      .some((user) => user === normalizedEmail),
+  );
+}
+
+export function isAdminUser(email: string | undefined, adminUsers: string | undefined) {
+  if (!email || !adminUsers) return false;
+  const normalizedEmail = email.trim().toLowerCase();
+  return adminUsers
+    .split(',')
+    .map((user) => user.trim().toLowerCase())
+    .some((user) => user === normalizedEmail);
 }
 
 export async function setUser(request: Request, secret: string, user: User) {
@@ -95,7 +141,7 @@ export async function setUser(request: Request, secret: string, user: User) {
   return storage.commitSession(session);
 }
 
-export async function clearUser(request: Request, env: AuthBindings) {
+export async function clearUser(request: Request, env: AuthBindings = {}) {
   const secret = sessionSecret(env);
   if (!secret) return undefined;
   const storage = sessionStorage(request, secret);

@@ -1,4 +1,5 @@
-@import 'tailwindcss';
+@import url("https://fonts.googleapis.com/css2?family=Albert+Sans:ital,wght@0,100..900;1,100..900&display=swap");
+@import "tailwindcss";
 
 @theme inline {
   --color-background: var(--background);
@@ -13,23 +14,114 @@
 }
 
 :root {
-  --background: #f7f8f3;
-  --foreground: #202820;
-  --card: #fff;
-  --muted: #edf1e9;
-  --muted-foreground: #576457;
-  --primary: #285d43;
-  --primary-foreground: #fff;
-  --border: #dce4da;
-  --ring: #387956;
+  color-scheme: dark;
+  --background: #080a09;
+  --foreground: #f1f5ee;
+  --card: #111512;
+  --muted: #1b251e;
+  --muted-foreground: #a4b0a5;
+  --primary: #93df8c;
+  --primary-foreground: #081009;
+  --border: #344238;
+  --ring: #d7ad52;
 }
 
 @layer base {
   body {
-    @apply min-h-screen bg-background text-foreground antialiased;
+    @apply bg-background text-foreground min-h-screen overflow-x-hidden antialiased;
+    font-family: "Albert Sans", sans-serif;
+  }
+
+  .emoji {
+    display: inline-block;
+    font-family:
+      "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Noto Emoji",
+      sans-serif;
+    font-kerning: none;
+    font-variant-emoji: emoji;
+    font-weight: 400;
+    line-height: 1;
+    vertical-align: -0.08em;
   }
 
   button:not(:disabled) {
     cursor: pointer;
   }
+
+  .label {
+    @apply text-(--rewind-accent) text-[clamp(5.5rem,6rem,7rem)] font-bold tracking-[-0.08em] leading-[0.9];
+  }
+
+  .title {
+    @apply text-[clamp(1.9rem,4.5vw,4rem)] leading-none font-[650] tracking-[-0.055em];
+  }
+
+  .subtitle {
+    @apply text-[clamp(1.5rem,2.5vw,2rem)] leading-none font-[450];
+  }
+}
+
+@keyframes rewind-rise {
+  from {
+    opacity: 0;
+    transform: translateY(1.25rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes panel-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes panel-slide-in {
+  from {
+    opacity: 0;
+    transform: translateX(2rem);
+  }
+}
+@keyframes panel-stage-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes panel-stage-slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(1.5rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes rewind-list-in {
+  from {
+    opacity: 0;
+    transform: translateY(1rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes rewind-page-in {
+  from {
+    opacity: 0;
+    transform: translateX(2rem);
+  }
+}
+@keyframes rewind-page-out {
+  to {
+    opacity: 0;
+    transform: translateX(-2rem);
+  }
+}
+::view-transition-old(rewind-screen) {
+  animation: rewind-page-out 0.35s ease both;
+}
+::view-transition-new(rewind-screen) {
+  animation: rewind-page-in 0.35s ease both;
 }

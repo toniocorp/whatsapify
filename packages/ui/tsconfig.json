@@ -7,5 +7,5 @@
     "types": ["@cloudflare/workers-types", "node", "vite/client"],
     "paths": { "@/*": ["./app/*"] }
   },
-  "include": ["app/**/*.ts", "app/**/*.tsx", "worker/**/*.ts", "vite.config.ts"]
+  "include": ["app/**/*.ts", "app/**/*.tsx", "worker/**/*.ts", "vite.config.ts", "react-router.config.ts"]
 }

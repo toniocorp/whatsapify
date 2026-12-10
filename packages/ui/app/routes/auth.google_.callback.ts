@@ -1,12 +1,13 @@
-import type { LoaderFunctionArgs } from '@remix-run/cloudflare';
-import { redirect } from '@remix-run/cloudflare';
+import { redirect } from 'react-router';
+import type { LoaderFunctionArgs } from 'react-router';
 
-import { googleConfig, readLogin, setUser } from '@/lib/auth.server';
+import { googleConfig, isAuthorizedUser, readLogin, setUser } from '@/lib/auth.server';
 import { fetchGoogleUser } from '@/lib/google.server';
 import { GoogleSignInError } from '@/lib/google.server';
+import { reconcileGoogleUser } from '@/lib/api.server';
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const config = googleConfig(request, context.auth);
+  const config = googleConfig(request, context.auth ?? {});
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   if (!config) return redirect('/?login=unavailable', { headers });
 
@@ -25,8 +26,28 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     const user = await fetchGoogleUser(config, code, verifier, (url, options) =>
       fetch(url, options),
     );
-    headers.append('Set-Cookie', await setUser(request, config.secret, user));
-    return redirect('/dashboard', { headers });
+    if (!isAuthorizedUser(user.email, context.auth?.AUTHORIZED_USERS, context.auth?.ADMIN_USERS)) {
+      console.warn('Google sign-in rejected: user is not authorized.', { email: user.email });
+      return redirect('/?login=unauthorized', { headers });
+    }
+    const reconciliation = await reconcileGoogleUser(context.api, {
+      googleSubject: user.googleSubject,
+      firstName: user.givenName,
+      lastName: user.familyName,
+      token: context.auth?.API_TOKEN,
+    });
+    headers.append(
+      'Set-Cookie',
+      await setUser(request, config.secret, {
+        ...user,
+        apiUserId: reconciliation?.userId,
+        reconciliation:
+          reconciliation?.status === 'choose'
+            ? { candidates: reconciliation.candidates }
+            : undefined,
+      }),
+    );
+    return redirect('/rewind', { headers });
   } catch (error) {
     if (error instanceof GoogleSignInError) {
       console.warn('Google sign-in request failed.', {

@@ -116,6 +116,85 @@ export const extractTracks = createRoute({
   },
 });
 
+export const rewind = createRoute({
+  method: 'get',
+  path: '/v1/rewind',
+  operationId: 'getRewind',
+  tags: ['Messages'],
+  summary: "Get a user's yearly chat rewind",
+  security: [{ apiBearer: [] }],
+  request: {
+    query: z.object({
+      googleSubject: z.string().trim().min(1).max(255),
+      year: z.coerce.number().int().min(2000).max(2100),
+      chatId: chatIdSchema.optional(),
+      allTime: z.coerce.boolean().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Yearly posting, ranking, artist, genre, and time-of-day statistics',
+      content: json(
+        z.object({
+          year: z.number().int(),
+          availableYears: z.array(z.number().int()),
+          chatName: z.string(),
+          user: z.object({
+            name: z.string(),
+            tracks: count,
+            posts: count,
+            averagePostingTime: z.string(),
+            postingPeriod: z.enum(['early bird', 'noon', 'late owl']),
+            topGenre: z.string(),
+          }),
+          rank: z.object({ position: count, totalPosters: count }),
+          ladder: z.array(z.object({ name: z.string(), posts: count, tracks: count })),
+          topArtists: z.array(
+            z.object({
+              name: z.string(),
+              count,
+              imageUrl: z.string().nullable(),
+              spotifyUrl: z.string().nullable(),
+            }),
+          ),
+          userArtists: z.array(
+            z.object({
+              name: z.string(),
+              count,
+              imageUrl: z.string().nullable(),
+              spotifyUrl: z.string().nullable(),
+            }),
+          ),
+          sharedArtistTracks: z.array(
+            z.object({
+              name: z.string(),
+              spotifyUrl: z.string().url(),
+              sharedBy: z.string(),
+              sharedAt: z.string(),
+            }),
+          ),
+          allTracks: z.array(
+            z.object({
+              name: z.string(),
+              artists: z.array(z.string()),
+              imageUrl: z.string().nullable(),
+              spotifyUrl: z.string().url(),
+              sharedBy: z.string(),
+              sharedAt: z.string(),
+            }),
+          ),
+          posting: z.object({ earlyBird: count, noon: count, lateOwl: count }),
+          genres: z.array(z.object({ name: z.string(), count })),
+          buddy: z.object({ name: z.string(), score: count }).nullable(),
+        }),
+      ),
+    },
+    ...inputErrors,
+    401: error('Missing or invalid API token'),
+    503: error('API token or database schema is not configured'),
+  },
+});
+
 export const addTracks = createRoute({
   method: 'post',
   path: '/v1/spotify/playlists/{playlistId}/tracks',

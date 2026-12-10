@@ -21,10 +21,14 @@ import {
   health,
   maxExportFileBytes,
   maxRequestBytes,
+  rewind,
   textInput,
 } from './contract.js';
 import { importPath, registerImportRoutes } from './imports/routes.js';
+import { requireApiToken } from './message-auth.js';
 import { registerMessageRoutes } from './messages/routes.js';
+import { rewindService } from './rewind/service.js';
+import { registerTrackRoutes } from './tracks/routes.js';
 import { registerUserRoutes } from './users/routes.js';
 
 class SpotifyAuthenticationError extends Error {}
@@ -63,7 +67,7 @@ app.use(
 
 function isMissingD1Schema(error: Error): boolean {
   const pattern =
-    /no such (?:table: (?:main\.)?(?:chats|chat_participants|messages|users|user_aliases|message_reactions)|column: (?:messages|users)\.[a-z_]+)\b/i;
+    /no such (?:table: (?:main\.)?(?:chats|chat_participants|messages|users|user_aliases|message_reactions|artists|tracks|track_artists)|column: (?:messages|users|tracks|artists)\.[a-z_]+)\b/i;
   for (let cause: unknown = error; cause instanceof Error; cause = cause.cause) {
     if (pattern.test(cause.message)) return true;
   }
@@ -74,6 +78,9 @@ app.onError((error, context) => {
   if (error instanceof HTTPException) {
     if (error.res) return error.getResponse();
     if (error.status === 400) return context.json({ error: 'Invalid request body.' }, 400);
+  }
+  if (error instanceof Error && /Spotify access token is not configured/.test(error.message)) {
+    return context.json({ error: 'Spotify access token is not configured.' }, 503);
   }
   if (isMissingD1Schema(error)) {
     return context.json(
@@ -123,6 +130,11 @@ app.openapi(extractTracks, (context) => {
   return context.json({ trackIds: extractSpotifyTrackIds(text) }, 200);
 });
 
+app.use('/v1/rewind', requireApiToken);
+app.openapi(rewind, async (context) => {
+  return context.json(await rewindService(context.env.DB).get(context.req.valid('query')), 200);
+});
+
 app.openapi(addTracks, async (context) => {
   const token = context.req.header('Authorization')?.match(/^Bearer ([A-Za-z0-9._~+/-]+=*)$/i)?.[1];
   if (!token) {
@@ -165,6 +177,7 @@ registerChatRoutes(app);
 registerMessageRoutes(app);
 registerImportRoutes(app);
 registerUserRoutes(app);
+registerTrackRoutes(app);
 
 app.doc('/openapi.json', {
   openapi: '3.0.3',

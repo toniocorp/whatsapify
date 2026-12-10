@@ -37,7 +37,7 @@ const upload = createRoute({
     200: {
       description: 'Import completed',
       content: json(
-        z.object({ status: z.literal('completed'), inserted: count, duplicates: count }),
+        z.object({ status: z.string('completed'), inserted: count, duplicates: count }),
       ),
     },
     400: error('Invalid multipart form'),
