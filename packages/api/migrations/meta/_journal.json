@@ -8,6 +8,13 @@
       "when": 1796927255070,
       "tag": "0000_simple_fenris",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796935209109,
+      "tag": "0001_clever_random",
+      "breakpoints": true
     }
   ]
 }

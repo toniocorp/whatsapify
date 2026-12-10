@@ -11,6 +11,7 @@ export const chats = sqliteTable('chats', {
   id: text('id').primaryKey(),
   whatsappId: text('whatsapp_id').notNull().unique(),
   name: text('name').notNull(),
+  spotifyPlaylistId: text('spotify_playlist_id'),
 });
 
 export const users = sqliteTable('users', {

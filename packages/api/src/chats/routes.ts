@@ -12,8 +12,12 @@ const common = { tags: ['Chats'], security: [{ apiBearer: [] }] };
 const params = z.object({ chatId: chatIdSchema });
 const name = z.string().trim().min(1).max(256);
 const whatsappId = z.string().trim().min(1).max(256);
-const input = z.strictObject({ name, whatsappId });
-const chat = z.object({ id: chatIdSchema, name, whatsappId });
+const spotifyPlaylistId = z
+  .string()
+  .regex(/^[A-Za-z0-9]{22}$/)
+  .nullable();
+const input = z.strictObject({ name, whatsappId, spotifyPlaylistId: spotifyPlaylistId.optional() });
+const chat = z.object({ id: chatIdSchema, name, whatsappId, spotifyPlaylistId });
 const participant = z.object({ userId: userIdSchema, authorName: z.string().nullable() });
 const notFound = { 404: error('Chat not found') };
 const invalid = { 400: error('Invalid request parameters') };
@@ -59,7 +63,7 @@ const update = createRoute({
   ...common,
   method: 'patch',
   path,
-  summary: 'Update a chat name or WhatsApp ID',
+  summary: 'Update a chat name, WhatsApp ID, or Spotify playlist',
   request: {
     params,
     body: {

@@ -22,7 +22,7 @@
     },
   ],
   "triggers": {
-    "crons": ["*/15 * * * *"],
+    "crons": ["*/15 * * * *", "0 0,12 * * *"],
   },
   "observability": {
     "logs": {

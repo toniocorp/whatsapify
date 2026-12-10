@@ -4,3 +4,5 @@ API_TOKEN=
 # Spotify app credentials used to obtain public API access tokens.
 SPOTIFY_CLIENT_ID=
 SPOTIFY_CLIENT_SECRET=
+# User refresh token with playlist-read and playlist-modify scopes, for scheduled playlist sync.
+SPOTIFY_REFRESH_TOKEN=

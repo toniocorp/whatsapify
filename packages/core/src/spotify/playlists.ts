@@ -13,7 +13,7 @@ interface PlaylistPage {
 export type SpotifyAccessTokenProvider = (options: { forceRefresh: boolean }) => Promise<string>;
 
 type RequestOptions = {
-  method?: 'POST';
+  method?: 'POST' | 'PUT';
   headers?: Record<string, string>;
   body?: string;
 };
@@ -103,4 +103,101 @@ export async function addTracksToPlaylist(
     }
   }
   return added;
+}
+
+export type PlaylistSyncResult = { added: number; reordered: number };
+
+/** Add missing tracks once, then place the message-order tracks first in the playlist. */
+export async function syncPlaylistToTrackOrder(
+  playlistId: string,
+  ids: readonly string[],
+  getAccessToken: SpotifyAccessTokenProvider,
+  fetcher: SpotifyFetcher,
+): Promise<PlaylistSyncResult> {
+  const desired = [...new Set(ids)];
+  let token = await getAccessToken({ forceRefresh: false });
+  let endpoint = `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items`;
+
+  async function request(query = '', init?: RequestOptions) {
+    async function send(accessToken: string) {
+      return fetcher(endpoint + query, {
+        ...init,
+        headers: { Authorization: `Bearer ${accessToken}`, ...init?.headers },
+        signal: AbortSignal.timeout(30_000),
+        redirect: 'manual',
+      });
+    }
+    let response = await send(token);
+    if (response.status === 401) {
+      await response.body?.cancel();
+      token = await getAccessToken({ forceRefresh: true });
+      response = await send(token);
+    }
+    return response;
+  }
+
+  async function readItems() {
+    const items: string[] = [];
+    for (let offset = 0; ; offset += 50) {
+      let response = await request(`?limit=50&offset=${offset}`);
+      if (offset === 0 && response.status === 404) {
+        await response.body?.cancel();
+        endpoint = endpoint.replace(/\/items$/, '/tracks');
+        response = await request(`?limit=50&offset=${offset}`);
+      }
+      if (response.status !== 200) {
+        await response.body?.cancel();
+        throw new Error(`Could not read the Spotify playlist (HTTP ${response.status}).`);
+      }
+      const page = (await response.json()) as PlaylistPage;
+      for (const entry of page.items) {
+        const track = entry.item ?? entry.track;
+        items.push(track?.id ?? '');
+      }
+      if (!page.next) return items;
+    }
+  }
+
+  let current = await readItems();
+  const existing = new Set(current.filter(Boolean));
+  const missing = desired.filter((id) => !existing.has(id));
+  for (let offset = 0; offset < missing.length; offset += batchSize) {
+    const batch = missing.slice(offset, offset + batchSize);
+    const response = await request('', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uris: batch.map((id) => `spotify:track:${id}`) }),
+    });
+    await response.body?.cancel();
+    if (response.status !== 201 && response.status !== 200) {
+      throw new Error(`Spotify returned HTTP ${response.status} while adding tracks.`);
+    }
+    current.push(...batch);
+  }
+
+  let snapshotId: string | undefined;
+  let reordered = 0;
+  for (let target = 0; target < desired.length; target++) {
+    const source = current.indexOf(desired[target], target);
+    if (source < 0 || source === target) continue;
+    const response = await request('', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        range_start: source,
+        insert_before: target,
+        range_length: 1,
+        ...(snapshotId ? { snapshot_id: snapshotId } : {}),
+      }),
+    });
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new Error(`Spotify returned HTTP ${response.status} while reordering tracks.`);
+    }
+    snapshotId = ((await response.json()) as { snapshot_id?: string }).snapshot_id;
+    const [moved] = current.splice(source, 1);
+    current.splice(target, 0, moved);
+    reordered++;
+  }
+  return { added: missing.length, reordered };
 }

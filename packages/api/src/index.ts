@@ -27,9 +27,10 @@ import {
 import { importPath, registerImportRoutes } from './imports/routes.js';
 import { requireApiToken } from './message-auth.js';
 import { registerMessageRoutes } from './messages/routes.js';
+import { syncChatPlaylists } from './playlist-sync.js';
 import { rewindService } from './rewind/service.js';
-import { registerTrackRoutes } from './tracks/routes.js';
 import { spotifyTokenService } from './spotify-token.js';
+import { registerTrackRoutes } from './tracks/routes.js';
 import { trackService } from './tracks/service.js';
 import { registerUserRoutes } from './users/routes.js';
 
@@ -191,6 +192,7 @@ app.get('/docs', Scalar({ url: '/openapi.json', pageTitle: 'Whatsapify API' }));
 
 const syncLockKey = 'spotify:sync:lock';
 const syncResultKey = 'spotify:sync:last-result';
+const playlistSyncResultKey = 'spotify:playlist-sync:last-result';
 
 async function runSpotifySync(env: WorkerEnv['Bindings']) {
   const runId = crypto.randomUUID();
@@ -234,7 +236,25 @@ async function runSpotifySync(env: WorkerEnv['Bindings']) {
 
 export default {
   fetch: app.fetch,
-  async scheduled(_controller: ScheduledController, env: WorkerEnv['Bindings']) {
+  async scheduled(controller: ScheduledController, env: WorkerEnv['Bindings']) {
+    if (controller.cron === '0 0,12 * * *') {
+      const runId = crypto.randomUUID();
+      if (await env.KV.get('spotify:playlist-sync:lock')) return;
+      await env.KV.put('spotify:playlist-sync:lock', runId, { expirationTtl: 30 * 60 });
+      try {
+        const result = await syncChatPlaylists(env.DB, env);
+        await env.KV.put(
+          playlistSyncResultKey,
+          JSON.stringify({ lastRunAt: new Date().toISOString(), result }),
+          {
+            expirationTtl: 7 * 24 * 60 * 60,
+          },
+        );
+      } finally {
+        await env.KV.delete('spotify:playlist-sync:lock');
+      }
+      return;
+    }
     await runSpotifySync(env);
   },
 } satisfies ExportedHandler<WorkerEnv['Bindings']>;
