@@ -4,6 +4,7 @@ CREATE TABLE `artists` (
 	`href` text,
 	`uri` text,
 	`image_url` text,
+	`genres` text,
 	`fetched_at` text NOT NULL
 );
 --> statement-breakpoint

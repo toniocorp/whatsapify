@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a0176df1-b1dd-4649-9eeb-bae76cecd0e3",
+  "id": "8097cb2f-e747-4203-a8b9-7232c9f30148",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "artists": {
@@ -37,6 +37,13 @@
         },
         "image_url": {
           "name": "image_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "genres": {
+          "name": "genres",
           "type": "text",
           "primaryKey": false,
           "notNull": false,
