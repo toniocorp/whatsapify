@@ -108,8 +108,18 @@ export async function getRewind(
         signal: AbortSignal.timeout(10_000),
       },
     );
-    return response.status === 200 ? response.data : undefined;
-  } catch {
+    if (response.status !== 200) {
+      console.error('Whatsapify rewind request failed.', {
+        status: response.status,
+        data: response.data,
+      });
+      return undefined;
+    }
+    return response.data;
+  } catch (error) {
+    console.error('Whatsapify rewind request could not be completed.', {
+      error: error instanceof Error ? error.message : String(error),
+    });
     return undefined;
   }
 }
