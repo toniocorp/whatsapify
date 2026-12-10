@@ -436,9 +436,9 @@ export default function Dashboard() {
             <RankingList
               rows={rewind.ladder.map((row) => ({
                 name: row.name,
-                count: row.posts,
+                count: row.tracks,
               }))}
-              value="posts"
+              value="tracks"
             />
           </GlassCard>
           <GlassCard

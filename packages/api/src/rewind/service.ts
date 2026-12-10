@@ -235,7 +235,8 @@ export function rewindService(binding: D1Database) {
           }
       }
       const ladderRows = [...usersById.entries()].sort(
-        ([, a], [, b]) => b.posts - a.posts || a.name.localeCompare(b.name),
+        ([, a], [, b]) =>
+          (allTime ? b.tracks - a.tracks : b.posts - a.posts) || a.name.localeCompare(b.name),
       );
       const current = currentUserId ? usersById.get(currentUserId) : undefined;
       const position = currentUserId ? ladderRows.findIndex(([id]) => id === currentUserId) + 1 : 0;
