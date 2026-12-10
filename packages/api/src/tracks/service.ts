@@ -79,36 +79,23 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
   const db = drizzle(binding);
   const spotifyFetcher = createSpotifyRateLimitedFetcher();
 
-  async function save(track: SpotifyTrack, token: string) {
+  async function save(track: SpotifyTrack) {
     const fetchedAt = new Date().toISOString();
     for (const artist of track.artists) {
-      const stored = await db.select().from(artists).where(eq(artists.id, artist.id)).get();
-      const details =
-        stored?.imageUrl && stored.genres !== null
-          ? stored
-          : await fetchSpotifyArtist(artist.id, token, spotifyFetcher);
-      const spotifyGenres = Array.isArray(details.genres)
-        ? details.genres
-        : parseGenres(details.genres);
-      const genres = spotifyGenres.length
-        ? spotifyGenres
-        : await fetchMusicBrainzGenres(details.name || artist.name);
       await db
         .insert(artists)
         .values({
           ...artist,
-          imageUrl: details.imageUrl,
-          genres: JSON.stringify(genres),
+          imageUrl: null,
+          genres: null,
           fetchedAt,
         })
         .onConflictDoUpdate({
           target: artists.id,
           set: {
-            name: details.name,
-            href: details.href,
-            uri: details.uri,
-            imageUrl: details.imageUrl,
-            genres: JSON.stringify(genres),
+            name: artist.name,
+            href: artist.href,
+            uri: artist.uri,
             fetchedAt,
           },
         });
@@ -184,29 +171,46 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
     });
   }
 
-  async function ensure(ids: string[]) {
+  async function ensure(ids: string[], limit = Number.POSITIVE_INFINITY, tolerateErrors = false) {
     const uniqueIds = [...new Set(ids)];
     const existing = await read(uniqueIds);
     const missing = uniqueIds.filter((id) => !existing.some((track) => track.id === id));
     if (missing.length && !getAccessToken) {
       throw new Error('Spotify client credentials are not configured.');
     }
-    let cursor = 0;
-    async function fetchNext() {
-      while (cursor < missing.length) {
-        const id = missing[cursor++];
-        let token = await getAccessToken!();
-        try {
-          await save(await fetchSpotifyTrack(id, token, spotifyFetcher), token);
-        } catch (error) {
-          if (!(error instanceof SpotifyRequestError) || error.status !== 401) throw error;
+    const batch = missing.slice(0, limit);
+    const failed: string[] = [];
+
+    // Keep this deliberately serial. The fetcher also enforces a minimum
+    // interval, and serial token reads avoid a cache-miss stampede.
+    for (const id of batch) {
+      let token = await getAccessToken!();
+      try {
+        await save(await fetchSpotifyTrack(id, token, spotifyFetcher));
+      } catch (error) {
+        if (error instanceof SpotifyRequestError && error.status === 401) {
           token = await getAccessToken!(true);
-          await save(await fetchSpotifyTrack(id, token, spotifyFetcher), token);
+          try {
+            await save(await fetchSpotifyTrack(id, token, spotifyFetcher));
+            continue;
+          } catch (retryError) {
+            error = retryError;
+          }
         }
+        if (!tolerateErrors) throw error;
+        failed.push(id);
+        console.error('Spotify track sync failed.', {
+          trackId: id,
+          error: error instanceof Error ? error.message : String(error),
+        });
       }
     }
-    await Promise.all(Array.from({ length: Math.min(2, missing.length) }, fetchNext));
-    return read(uniqueIds);
+    return {
+      tracks: await read(uniqueIds),
+      synced: batch.length - failed.length,
+      failed,
+      remaining: missing.length - batch.length + failed.length,
+    };
   }
 
   async function syncArtistGenres(trackIds: string[], token: string, limit: number) {
@@ -221,22 +225,33 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
         artistIds.has(artist.id) && (artist.genres === null || artist.genres.trim() === ''),
     );
     const batch = missingGenres.slice(0, limit);
+    let synced = 0;
+    let failed = 0;
 
     for (const artist of batch) {
-      const details = await fetchSpotifyArtist(artist.id, token, spotifyFetcher);
-      await db
-        .update(artists)
-        .set({
-          name: details.name,
-          href: details.href,
-          uri: details.uri,
-          imageUrl: details.imageUrl,
-          genres: JSON.stringify(details.genres),
-          fetchedAt: new Date().toISOString(),
-        })
-        .where(eq(artists.id, artist.id));
+      try {
+        const details = await fetchSpotifyArtist(artist.id, token, spotifyFetcher);
+        await db
+          .update(artists)
+          .set({
+            name: details.name,
+            href: details.href,
+            uri: details.uri,
+            imageUrl: details.imageUrl,
+            genres: JSON.stringify(details.genres),
+            fetchedAt: new Date().toISOString(),
+          })
+          .where(eq(artists.id, artist.id));
+        synced++;
+      } catch (error) {
+        failed++;
+        console.error('Spotify artist genre sync failed.', {
+          artistId: artist.id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
-    return { synced: batch.length, remaining: missingGenres.length - batch.length };
+    return { synced, failed, remaining: missingGenres.length - synced };
   }
 
   async function syncMusicBrainzGenres(trackIds: string[], limit: number) {
@@ -318,28 +333,31 @@ export function trackService(binding: D1Database, getAccessToken?: SpotifyAccess
         .where(eq(messages.id, messageId))
         .get();
       if (!row) return undefined;
-      return ensure(extractSpotifyTrackIds(row.body));
+      return (await ensure(extractSpotifyTrackIds(row.body))).tracks;
     },
-    async syncAll(chatId?: string, genreLimit = 50) {
+    async syncAll(chatId?: string, limit = 25) {
       if (chatId) {
         const chatRows = await db
           .select({ body: messages.body })
           .from(messages)
           .where(eq(messages.chatId, chatId));
         const trackIds = chatRows.flatMap(({ body }) => extractSpotifyTrackIds(body));
-        const tracks = await ensure(trackIds);
-        const genreSync = getAccessToken
-          ? await syncArtistGenres(trackIds, await getAccessToken(), genreLimit)
-          : { synced: 0, remaining: 0 };
-        return { tracks, ...genreSync };
+        return ensure(trackIds, limit, true);
       }
       const rows = await db.select({ body: messages.body }).from(messages);
       const trackIds = rows.flatMap(({ body }) => extractSpotifyTrackIds(body));
-      const tracks = await ensure(trackIds);
-      const genreSync = getAccessToken
-        ? await syncArtistGenres(trackIds, await getAccessToken(), genreLimit)
-        : { synced: 0, remaining: 0 };
-      return { tracks, ...genreSync };
+      return ensure(trackIds, limit, true);
+    },
+    async syncGenres(chatId?: string, limit = 50) {
+      if (!getAccessToken) throw new Error('Spotify client credentials are not configured.');
+      const rows = chatId
+        ? await db
+            .select({ body: messages.body })
+            .from(messages)
+            .where(eq(messages.chatId, chatId))
+        : await db.select({ body: messages.body }).from(messages);
+      const trackIds = rows.flatMap(({ body }) => extractSpotifyTrackIds(body));
+      return syncArtistGenres(trackIds, await getAccessToken(), limit);
     },
     async syncMusicBrainz(chatId?: string, limit = 25) {
       const rows = chatId

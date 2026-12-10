@@ -133,7 +133,7 @@ const sync = createRoute({
       content: json(
         z.object({
           chatId: chatIdSchema.optional(),
-          genreLimit: z.number().int().min(1).max(100).default(50),
+          limit: z.number().int().min(1).max(100).default(25),
         }),
       ),
     },
@@ -145,12 +145,47 @@ const sync = createRoute({
         z.object({
           tracks: z.array(track),
           synced: z.number().int().nonnegative(),
+          failed: z.array(z.string().regex(/^[A-Za-z0-9]{22}$/)),
           remaining: z.number().int().nonnegative(),
         }),
       ),
     },
     429: error('Spotify rate or quota limit reached'),
     502: error('Spotify could not fetch a track'),
+    ...messageAuthErrors,
+  },
+});
+
+const artistGenresSync = createRoute({
+  method: 'post',
+  path: '/v1/messages/artists/genres/sync',
+  tags: ['Messages'],
+  summary: 'Fetch and store missing Spotify artist genres',
+  security: [{ apiBearer: [] }],
+  request: {
+    body: {
+      required: true,
+      content: json(
+        z.object({
+          chatId: chatIdSchema.optional(),
+          limit: z.number().int().min(1).max(100).default(50),
+        }),
+      ),
+    },
+  },
+  responses: {
+    200: {
+      description: 'Artist genre synchronization progress',
+      content: json(
+        z.object({
+          synced: z.number().int().nonnegative(),
+          failed: z.number().int().nonnegative(),
+          remaining: z.number().int().nonnegative(),
+        }),
+      ),
+    },
+    429: error('Spotify rate or quota limit reached'),
+    502: error('Spotify could not fetch artist metadata'),
     ...messageAuthErrors,
   },
 });
@@ -270,7 +305,7 @@ export function registerTrackRoutes(app: OpenAPIHono<WorkerEnv>) {
       const result = await trackService(
         context.env.DB,
         spotifyTokenService(context.env),
-      ).syncAll(body.chatId, body.genreLimit);
+      ).syncAll(body.chatId, body.limit);
       return context.json(result, 200);
     } catch (error) {
       if (error instanceof Error && /no such (?:table|column)/i.test(error.message)) {
@@ -310,6 +345,46 @@ export function registerTrackRoutes(app: OpenAPIHono<WorkerEnv>) {
       return context.json(
         {
           error: 'Spotify could not fetch a track.',
+          detail: error instanceof Error ? error.message : String(error),
+        },
+        502,
+      );
+    }
+  });
+  app.openapi(artistGenresSync, async (context) => {
+    try {
+      const body = context.req.valid('json');
+      const result = await trackService(
+        context.env.DB,
+        spotifyTokenService(context.env),
+      ).syncGenres(body.chatId, body.limit);
+      return context.json(result, 200);
+    } catch (error) {
+      if (error instanceof Error && /no such (?:table|column)/i.test(error.message)) {
+        return context.json(
+          {
+            error:
+              'The D1 schema is missing the Spotify tables. Apply migration 0004_spotify_tracks.sql.',
+          },
+          503,
+        );
+      }
+      if (
+        error instanceof Error &&
+        /client-credentials authentication is not configured/i.test(error.message)
+      ) {
+        return context.json(
+          {
+            error:
+              'SPOTIFY_CLIENT_ID and SPOTIFY_CLIENT_SECRET are not configured for the API Worker.',
+          },
+          503,
+        );
+      }
+      console.error('Spotify artist genre sync failed', error);
+      return context.json(
+        {
+          error: 'Spotify could not fetch artist metadata.',
           detail: error instanceof Error ? error.message : String(error),
         },
         502,
