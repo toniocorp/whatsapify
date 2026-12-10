@@ -24,9 +24,10 @@ import type {
   MetaFunction,
 } from "react-router";
 
+import { Card } from "@/components/card";
 import { Brand } from "@/components/brand";
 import { SpotifyPlaylistButton } from "@/components/spotify-playlist-button";
-import { GlassButton, GlassCard } from "@/components/liquid-glass";
+import { GlassButton } from "@/components/liquid-glass/glass-button";
 import {
   GlassPopover,
   GlassPopoverClose,
@@ -75,16 +76,13 @@ function Metric({
   detail?: string;
 }) {
   return (
-    <GlassCard
-      live
-      className="rounded-2xl border border-white/10 bg-white/4 p-5"
-    >
+    <Card className="p-5">
       <p className="text-sm text-muted-foreground">{label}</p>
       <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
         {value}
       </p>
       {detail && <p className="mt-1 text-sm text-muted-foreground">{detail}</p>}
-    </GlassCard>
+    </Card>
   );
 }
 
@@ -312,9 +310,7 @@ export default function Dashboard() {
     <>
       <Particles />
       <header className="relative z-20 px-4 pt-4 sm:px-8 sm:pt-6">
-        <GlassCard
-          live
-          className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6"
+        <Card className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6"
         >
           <Brand />
           <div className="flex items-center gap-2">
@@ -368,7 +364,7 @@ export default function Dashboard() {
               </GlassPopoverContent>
             </GlassPopover>
           </div>
-        </GlassCard>
+        </Card>
       </header>
 
       <main className="relative z-10 mx-auto max-w-6xl px-5 pb-16 pt-12 sm:px-8 sm:pt-16">
@@ -425,10 +421,7 @@ export default function Dashboard() {
         </section>
 
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
-          <GlassCard
-            live
-            className="rounded-2xl border border-white/10 bg-card/80 p-6"
-          >
+          <Card className="p-6">
             <div className="flex items-center gap-3">
               <Users className="size-5 text-primary" aria-hidden="true" />
               <h2 className="text-xl font-semibold">Contributor leaderboard</h2>
@@ -440,11 +433,8 @@ export default function Dashboard() {
               }))}
               value="tracks"
             />
-          </GlassCard>
-          <GlassCard
-            live
-            className="rounded-2xl border border-white/10 bg-card/80 p-6"
-          >
+          </Card>
+          <Card className="p-6">
             <div className="flex items-center gap-3">
               <Music2 className="size-5 text-primary" aria-hidden="true" />
               <h2 className="text-xl font-semibold">Posting rhythm</h2>
@@ -472,37 +462,25 @@ export default function Dashboard() {
                 </div>
               ))}
             </div>
-          </GlassCard>
+          </Card>
         </div>
 
         <div className="mt-6 grid gap-6 lg:grid-cols-3">
-          <GlassCard
-            live
-            className="rounded-2xl border border-white/10 bg-card/80 p-6"
-          >
+          <Card className="p-6">
             <h2 className="text-xl font-semibold">Your top artists</h2>
             <RankingList rows={rewind.userArtists} value="tracks" />
-          </GlassCard>
-          <GlassCard
-            live
-            className="rounded-2xl border border-white/10 bg-card/80 p-6"
-          >
+          </Card>
+          <Card className="p-6">
             <h2 className="text-xl font-semibold">Most shared artists</h2>
             <RankingList rows={rewind.topArtists} value="tracks" />
-          </GlassCard>
-          <GlassCard
-            live
-            className="rounded-2xl border border-white/10 bg-card/80 p-6"
-          >
+          </Card>
+          <Card className="p-6">
             <h2 className="text-xl font-semibold">Top genres</h2>
             <RankingList rows={rewind.genres} />
-          </GlassCard>
+          </Card>
         </div>
 
-        <GlassCard
-          live
-          className="mt-6 rounded-2xl border border-white/10 bg-card/80 p-6"
-        >
+        <Card className="mt-6 p-6">
           <h2 className="text-xl font-semibold">Recently shared tracks</h2>
           <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
             {recentTracks.map((track) => (
@@ -561,18 +539,15 @@ export default function Dashboard() {
               </p>
             )}
           </div>
-        </GlassCard>
+        </Card>
 
-        <GlassCard
-          live
-          className="mt-6 rounded-2xl border border-white/10 bg-card/80 p-6"
-        >
+        <Card className="mt-6 p-6">
           <h2 className="text-xl font-semibold">All shared tracks</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             Every Spotify track shared in this chat, across all years.
           </p>
           <TrackTable tracks={rewind.allTracks} />
-        </GlassCard>
+        </Card>
 
       </main>
     </>

@@ -8,6 +8,7 @@ import type {
   MetaFunction,
 } from 'react-router';
 
+import { Card } from '@/components/card';
 import { Brand } from '@/components/brand';
 import { Particles } from '@/components/ui/particles';
 import {
@@ -20,7 +21,7 @@ import {
 import { checkApi } from '@/lib/api.server';
 import { getUser, isAdminUser } from '@/lib/auth.server';
 
-import { GlassActionButton, GlassButton, GlassCard } from '../components/liquid-glass';
+import { GlassActionButton, GlassButton } from '../components/liquid-glass';
 import {
   GlassPopover,
   GlassPopoverClose,
@@ -130,9 +131,7 @@ export default function Admin() {
     <>
       <Particles />
       <header className="relative z-20 px-4 pt-4 sm:px-8 sm:pt-6">
-        <GlassCard
-          live
-          tint={0.28}
+        <Card
           className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6"
         >
           <Brand />
@@ -168,7 +167,7 @@ export default function Admin() {
               </form>
             </GlassPopoverContent>
           </GlassPopover>
-        </GlassCard>
+        </Card>
       </header>
       <main className="relative z-10 mx-auto max-w-5xl px-5 pt-10 pb-12 sm:px-8 sm:pt-16">
         <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">Admin</h1>
@@ -201,9 +200,10 @@ export default function Admin() {
             ))}
           </div>
         </section>
-        <section
+        <Card
+          as="section"
           aria-labelledby="api-heading"
-          className="border-border bg-card/80 mt-10 max-w-2xl rounded-2xl border p-5 shadow-sm backdrop-blur sm:p-6"
+          className="mt-10 max-w-2xl p-5 sm:p-6"
         >
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -230,13 +230,12 @@ export default function Admin() {
               Check again
             </GlassActionButton>
           </div>
-        </section>
+        </Card>
       </main>
     </>
   );
 }
 
-const panel = 'rounded-2xl border border-border bg-card/80 p-5 shadow-sm backdrop-blur sm:p-6';
 const inputStyle =
   'mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-primary';
 const buttonStyle =
@@ -276,7 +275,7 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
           {error}
         </p>
       )}
-      <details className={panel + ' mt-5'}>
+      <Card as="details" className="mt-5 p-5 sm:p-6">
         <summary className="cursor-pointer font-semibold">Create a user</summary>
         <create.Form method="post" className="mt-4 grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="intent" value="create" />
@@ -305,7 +304,7 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
             <Feedback result={create.data} />
           </div>
         </create.Form>
-      </details>
+      </Card>
       <label className="mt-5 block text-sm">
         Find a user
         <input
@@ -338,7 +337,7 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
     (source) => source.id !== user.id && source.canMerge && source.messageProfiles.length > 0,
   );
   return (
-    <article className={panel}>
+    <Card as="article" className="p-5 sm:p-6">
       <div className="flex flex-wrap justify-between gap-2">
         <h3 className="font-semibold">
           {user.preferredPseudo || user.aliases[0] || user.googleEmail || 'Unnamed user'}
@@ -429,7 +428,7 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
         )}
         <Feedback result={merge.data} />
       </details>
-    </article>
+    </Card>
   );
 }
 function PlaylistCard({ chat }: { chat: ManagedChat }) {
@@ -443,7 +442,7 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
       submit({ intent: 'playlist-status', id: chat.id }, { method: 'post' });
   }, [chat.id, chat.spotifyPlaylistId, sync.data, submit]);
   return (
-    <article className={panel}>
+    <Card as="article" className="p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="font-semibold">{chat.name}</h3>
         {chat.spotifyPlaylistId && (
@@ -551,6 +550,6 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
           )}
         </>
       )}
-    </article>
+    </Card>
   );
 }
