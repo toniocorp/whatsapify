@@ -12,6 +12,7 @@ export {
 } from './contributions.js';
 export {
   addTracksToPlaylist,
+  inspectPlaylist,
   syncPlaylistToTrackOrder,
   type PlaylistSyncResult,
   type SpotifyAccessTokenProvider,

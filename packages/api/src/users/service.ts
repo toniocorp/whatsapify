@@ -1,12 +1,31 @@
 import { and, eq, isNull, or, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 
-import { chatParticipants, messageReactions, messages, userAliases, users } from '../db/schema.js';
+import {
+  chatParticipants,
+  chats,
+  messageReactions,
+  messages,
+  userAliases,
+  users,
+} from '../db/schema.js';
 
 export function userService(binding: D1Database) {
   const db = drizzle(binding);
 
   return {
+    async create(input: { googleEmail?: string | null; preferredPseudo?: string | null }) {
+      const [profile] = await db
+        .insert(users)
+        .values({
+          id: crypto.randomUUID().replaceAll('-', ''),
+          googleEmail: input.googleEmail?.trim().toLowerCase() ?? null,
+          preferredPseudo: input.preferredPseudo ?? null,
+        })
+        .onConflictDoNothing()
+        .returning();
+      return profile;
+    },
     async list() {
       const rows = await db
         .select({
@@ -14,9 +33,18 @@ export function userService(binding: D1Database) {
           preferredPseudo: users.preferredPseudo,
           googleEmail: users.googleEmail,
           pseudo: userAliases.pseudo,
+          chatName: chats.name,
+          chatId: userAliases.chatId,
+          canMerge:
+            sql<boolean>`users.google_subject is null and users.google_email is null`.mapWith(
+              Boolean,
+            ),
+          messageCount:
+            sql<number>`(select count(*) from messages where user_id = users.id)`.mapWith(Number),
         })
         .from(users)
-        .leftJoin(userAliases, eq(userAliases.userId, users.id));
+        .leftJoin(userAliases, eq(userAliases.userId, users.id))
+        .leftJoin(chats, eq(chats.id, userAliases.chatId));
       const result = new Map<
         string,
         {
@@ -24,6 +52,9 @@ export function userService(binding: D1Database) {
           preferredPseudo: string | null;
           googleEmail: string | null;
           aliases: string[];
+          messageProfiles: Array<{ chatId: string; chatName: string; pseudo: string }>;
+          canMerge: boolean;
+          messageCount: number;
         }
       >();
       for (const row of rows) {
@@ -32,8 +63,17 @@ export function userService(binding: D1Database) {
           preferredPseudo: row.preferredPseudo,
           googleEmail: row.googleEmail,
           aliases: [],
+          messageProfiles: [],
+          canMerge: row.canMerge,
+          messageCount: row.messageCount,
         };
         if (row.pseudo) user.aliases.push(row.pseudo);
+        if (row.pseudo && row.chatId)
+          user.messageProfiles.push({
+            chatId: row.chatId,
+            chatName: row.chatName ?? row.chatId,
+            pseudo: row.pseudo,
+          });
         result.set(row.id, user);
       }
       return [...result.values()];

@@ -4,7 +4,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { WorkerEnv } from '../bindings.js';
 import { chatIdSchema, error, inputErrors, json, userIdSchema } from '../contract.js';
 import { messageAuthErrors, requireApiToken } from '../message-auth.js';
-import { syncChatPlaylists } from '../playlist-sync.js';
+import { playlistStatus, syncChatPlaylists } from '../playlist-sync.js';
 import { chatService } from './service.js';
 
 const base = '/v1/chats';
@@ -113,6 +113,40 @@ const participants = createRoute({
   },
 });
 
+const playlistInfo = createRoute({
+  ...common,
+  method: 'get',
+  path: '/v1/chats/{chatId}/playlist',
+  summary: 'Inspect playlist counts and synchronization history',
+  request: { params },
+  responses: {
+    200: {
+      description: 'Live playlist status',
+      content: json(
+        z.object({
+          shared: z.number(),
+          total: z.number().nullable(),
+          pending: z.number().nullable(),
+          checkedAt: z.string().nullable(),
+          error: z.string().nullable(),
+          history: z
+            .object({
+              attemptedAt: z.string(),
+              succeededAt: z.string().optional(),
+              added: z.number().optional(),
+              reordered: z.number().optional(),
+              error: z.string().nullable(),
+            })
+            .nullable(),
+        }),
+      ),
+    },
+    ...invalid,
+    ...notFound,
+    ...messageAuthErrors,
+  },
+});
+
 const playlistSync = createRoute({
   ...common,
   method: 'post',
@@ -140,6 +174,7 @@ const playlistSync = createRoute({
 });
 
 export function registerChatRoutes(app: OpenAPIHono<WorkerEnv>) {
+  app.use('/v1/chats', requireApiToken);
   app.use('/v1/chats/*', requireApiToken);
 
   app.openapi(create, async (context) => {
@@ -177,6 +212,11 @@ export function registerChatRoutes(app: OpenAPIHono<WorkerEnv>) {
     const service = chatService(context.env.DB);
     if (!(await service.get(chatId))) return context.json({ error: 'Chat not found.' }, 404);
     return context.json(await service.participants(chatId, context.req.valid('query')), 200);
+  });
+  app.openapi(playlistInfo, async (context) => {
+    const chat = await chatService(context.env.DB).get(context.req.valid('param').chatId);
+    if (!chat) return context.json({ error: 'Chat not found.' }, 404);
+    return context.json(await playlistStatus(context.env.DB, context.env, chat), 200);
   });
   app.openapi(playlistSync, async (context) => {
     const { chatId } = context.req.valid('param');

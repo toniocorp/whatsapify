@@ -152,7 +152,11 @@ export async function syncPlaylistToTrackOrder(
       const page = (await response.json()) as PlaylistPage;
       for (const entry of page.items) {
         const track = entry.item ?? entry.track;
-        items.push(track?.id ?? '');
+        items.push(
+          track?.linked_from?.id && desired.includes(track.linked_from.id)
+            ? track.linked_from.id
+            : (track?.id ?? ''),
+        );
       }
       if (!page.next) return items;
     }
@@ -200,4 +204,54 @@ export async function syncPlaylistToTrackOrder(
     reordered++;
   }
   return { added: missing.length, reordered };
+}
+
+/** Read playlist entries without changing Spotify. Empty entries still count toward its size. */
+export async function inspectPlaylist(
+  playlistId: string,
+  ids: readonly string[],
+  getAccessToken: SpotifyAccessTokenProvider,
+  fetcher: SpotifyFetcher,
+) {
+  let token = await getAccessToken({ forceRefresh: false });
+  let endpoint = `https://api.spotify.com/v1/playlists/${encodeURIComponent(playlistId)}/items`;
+  const existing = new Set<string>();
+  let total = 0;
+  for (let offset = 0; ; offset += 50) {
+    const send = () =>
+      fetcher(`${endpoint}?limit=50&offset=${offset}`, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(30_000),
+        redirect: 'manual',
+      });
+    let response = await send();
+    if (response.status === 401) {
+      await response.body?.cancel();
+      token = await getAccessToken({ forceRefresh: true });
+      response = await send();
+    }
+    if (offset === 0 && response.status === 404) {
+      await response.body?.cancel();
+      endpoint = endpoint.replace(/\/items$/, '/tracks');
+      response = await send();
+    }
+    if (response.status !== 200) {
+      await response.body?.cancel();
+      throw new Error(`Could not read the Spotify playlist (HTTP ${response.status}).`);
+    }
+    const page = (await response.json()) as PlaylistPage;
+    total += page.items.length;
+    for (const entry of page.items) {
+      const track = entry.item ?? entry.track;
+      if (track?.id) existing.add(track.id);
+      if (track?.linked_from?.id) existing.add(track.linked_from.id);
+    }
+    if (!page.next) break;
+  }
+  const desired = [...new Set(ids)];
+  return {
+    total,
+    pending: desired.filter((id) => !existing.has(id)).length,
+    shared: desired.length,
+  };
 }

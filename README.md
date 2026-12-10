@@ -137,3 +137,11 @@ To deploy the UI separately, deploy the API Worker first, then set `WHATSAPIFY_A
 Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. Configure allowed Google emails through the user PATCH API. `ADMIN_USERS` remains a comma-separated list for admin permissions, but admins must also have a configured database email to sign in. The checked-in example lists the required settings.
 
 For a deployed UI, use its HTTPS callback URL as `GOOGLE_REDIRECT_URI` and register the same URL with Google. Set `GOOGLE_CLIENT_SECRET` and `SESSION_SECRET` as secrets on the UI Worker.
+
+### Admin workspace
+
+Administrators configured in `ADMIN_USERS` can use `/admin` to create users, edit their display name and Google email, and link provisional message profiles. Setting an email grants sign-in access; clearing it revokes access. Linking a message profile permanently transfers its messages, aliases, reactions, and chat participation into the selected user, and requires confirmation that both profiles belong to the same person. Profiles already linked to Google cannot be merged away.
+
+Playlist management shows each chat's Spotify playlist, live playlist size, unique shared tracks, and tracks waiting to be added. Administrators can change or clear the playlist ID and synchronize immediately. Counts load independently of the user list and can be refreshed. Failed Spotify reads display unavailable counts, not zero. Sync history is recorded in KV for each chat/playlist pair, for both manual and scheduled runs; historical runs before this change have no recorded timestamp. The last successful sync describes Whatsapify's synchronization, not the last external edit in Spotify.
+
+The API adds `POST /v1/users` for user creation and `GET /v1/chats/{chatId}/playlist` for playlist status. Both require the API bearer token. All admin page actions also require an authenticated administrator session and a same-origin request.

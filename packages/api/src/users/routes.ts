@@ -24,10 +24,39 @@ const list = createRoute({
             preferredPseudo: z.string().nullable(),
             googleEmail: z.string().nullable(),
             aliases: z.array(z.string()),
+            canMerge: z.boolean(),
+            messageCount: z.number(),
+            messageProfiles: z.array(
+              z.object({ chatId: z.string(), chatName: z.string(), pseudo: z.string() }),
+            ),
           }),
         ),
       ),
     },
+    ...messageAuthErrors,
+  },
+});
+const create = createRoute({
+  method: 'post',
+  path: '/v1/users',
+  tags: ['Users'],
+  security,
+  summary: 'Create a user and optionally grant Google sign-in access',
+  request: {
+    body: {
+      required: true,
+      content: json(
+        z.strictObject({
+          preferredPseudo: z.string().trim().min(1).max(256),
+          googleEmail: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+        }),
+      ),
+    },
+  },
+  responses: {
+    201: { description: 'Created user', content: json(z.object({ id: userIdSchema })) },
+    409: error('Google email is already assigned to another user'),
+    ...inputErrors,
     ...messageAuthErrors,
   },
 });
@@ -116,6 +145,13 @@ const merge = createRoute({
 export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
   app.use('/v1/users', requireApiToken);
   app.use('/v1/users/*', requireApiToken);
+
+  app.openapi(create, async (context) => {
+    const profile = await userService(context.env.DB).create(context.req.valid('json'));
+    if (!profile)
+      return context.json({ error: 'Google email is already assigned to another user.' }, 409);
+    return context.json({ id: profile.id }, 201);
+  });
 
   app.openapi(list, async (context) => context.json(await userService(context.env.DB).list(), 200));
 
