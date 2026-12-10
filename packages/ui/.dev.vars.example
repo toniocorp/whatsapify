@@ -6,7 +6,6 @@ GOOGLE_REDIRECT_URI=http://localhost:8788/auth/google/callback
 SESSION_SECRET=
 WHATSAPIFY_API_URL=http://127.0.0.1:8787
 API_TOKEN=
-AUTHORIZED_USERS=
 ADMIN_USERS=
 
 # Optional: scope the rewind to one registered chat ID.

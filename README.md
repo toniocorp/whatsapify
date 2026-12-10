@@ -102,7 +102,9 @@ Messages return a stable `userId`, an `authorName` for display, and any Spotify 
 
 WhatsApp aliases are exact, chat-scoped reconciliation keys. When a known user changes their pseudonym, send the new `authorPseudo` with that user's `userId`. If both pseudonyms already have provisional users, call `POST /v1/users/{userId}/merge` with `{ "sourceUserId": "…" }`. This transfers messages, aliases, and reactions to the target user. Confirm that the aliases belong to the same person before merging.
 
-The trusted `POST /v1/users/{userId}/google-profile` route accepts a verified Google `googleSubject` and a `preferredPseudo` using the API token. It is intended for a trusted caller after verification. The Worker does not perform Google sign-in yet. Once linked, message responses use the preferred pseudonym for both existing and new messages. The original WhatsApp pseudonym stays in D1 for reconciliation.
+Configure sign-in with the API-token-protected `PATCH /v1/users/{userId}` endpoint, for example `{ "googleEmail": "person@gmail.com", "preferredPseudo": "Person" }`. `GET /v1/users` includes each user's `googleEmail`. Emails are trimmed, lowercased, and unique; duplicate assignments return 409, unknown users return 404, and `null` removes access. Imported users start without an email and cannot sign in until configured. Changing an email clears its previous Google subject binding. Apply the database migration and configure emails before enabling the updated UI.
+
+After Google verifies the email, the UI calls the trusted `POST /v1/users/google-auth` endpoint with `googleEmail` and `googleSubject`. This resolves only the configured identity and binds its Google subject; it never creates users, matches names, or merges profiles. The old reconciliation and Google-profile endpoints have been removed. Sessions are checked against the database on authenticated page loads, and old sessions must sign in again.
 
 D1 can store one reaction per user per message. WhatsApp text exports currently provide no reaction events, so the existing import flow leaves reactions empty.
 
@@ -132,6 +134,6 @@ To deploy the UI separately, deploy the API Worker first, then set `WHATSAPIFY_A
 
 ### Google sign-in
 
-Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. Set `AUTHORIZED_USERS` and/or `ADMIN_USERS` to comma-separated lists of allowed email addresses; matching is case-insensitive and the lists are combined. If both are omitted, sign-in remains unrestricted. The checked-in example lists the required settings.
+Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. Configure allowed Google emails through the user PATCH API. `ADMIN_USERS` remains a comma-separated list for admin permissions, but admins must also have a configured database email to sign in. The checked-in example lists the required settings.
 
 For a deployed UI, use its HTTPS callback URL as `GOOGLE_REDIRECT_URI` and register the same URL with Google. Set `GOOGLE_CLIENT_SECRET` and `SESSION_SECRET` as secrets on the UI Worker.

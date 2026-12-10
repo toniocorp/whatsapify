@@ -99,12 +99,20 @@ export async function fetchGoogleUser(
   );
   if (typeof accessToken !== 'string' || !accessToken) throw new GoogleSignInError('token', 200);
 
-  const { sub, name, given_name: givenName, family_name: familyName, email } = await googleJson<{
+  const {
+    sub,
+    name,
+    given_name: givenName,
+    family_name: familyName,
+    email,
+    email_verified: emailVerified,
+  } = await googleJson<{
     sub?: unknown;
     name?: unknown;
     given_name?: unknown;
     family_name?: unknown;
     email?: unknown;
+    email_verified?: unknown;
   }>(
     fetcher,
     'https://openidconnect.googleapis.com/v1/userinfo',
@@ -118,6 +126,9 @@ export async function fetchGoogleUser(
     name: typeof name === 'string' && name.trim() ? name.trim().slice(0, 100) : 'Google user',
     givenName: typeof givenName === 'string' ? givenName.trim().slice(0, 100) : '',
     familyName: typeof familyName === 'string' ? familyName.trim().slice(0, 100) : '',
-    email: typeof email === 'string' && email.trim() ? email.trim() : undefined,
+    email:
+      emailVerified === true && typeof email === 'string' && email.trim()
+        ? email.trim().toLowerCase()
+        : undefined,
   };
 }

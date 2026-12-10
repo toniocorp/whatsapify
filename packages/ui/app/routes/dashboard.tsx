@@ -44,7 +44,7 @@ export const headers: HeadersFunction = ({ loaderHeaders }) => loaderHeaders;
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const headers = { "Cache-Control": "no-store" };
-  const user = await getUser(request, context.auth);
+  const user = await getUser(request, context.auth, context.api);
   if (!user) return redirect("/", { headers });
 
   const rewind = await getRewind(context.api, {

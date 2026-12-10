@@ -1,10 +1,10 @@
 import { redirect } from 'react-router';
 import type { LoaderFunctionArgs } from 'react-router';
 
-import { googleConfig, isAuthorizedUser, readLogin, setUser } from '@/lib/auth.server';
+import { authenticateGoogleUser } from '@/lib/api.server';
+import { googleConfig, readLogin, setUser } from '@/lib/auth.server';
 import { fetchGoogleUser } from '@/lib/google.server';
 import { GoogleSignInError } from '@/lib/google.server';
-import { reconcileGoogleUser } from '@/lib/api.server';
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const config = googleConfig(request, context.auth ?? {});
@@ -26,25 +26,20 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     const user = await fetchGoogleUser(config, code, verifier, (url, options) =>
       fetch(url, options),
     );
-    if (!isAuthorizedUser(user.email, context.auth?.AUTHORIZED_USERS, context.auth?.ADMIN_USERS)) {
-      console.warn('Google sign-in rejected: user is not authorized.', { email: user.email });
-      return redirect('/?login=unauthorized', { headers });
-    }
-    const reconciliation = await reconcileGoogleUser(context.api, {
+    if (!user.email) return redirect('/?login=unauthorized', { headers });
+    const profile = await authenticateGoogleUser(context.api, {
       googleSubject: user.googleSubject,
-      firstName: user.givenName,
-      lastName: user.familyName,
+      googleEmail: user.email,
       token: context.auth?.API_TOKEN,
     });
+    if (!profile) return redirect('/?login=unauthorized', { headers });
     headers.append(
       'Set-Cookie',
       await setUser(request, config.secret, {
         ...user,
-        apiUserId: reconciliation?.userId,
-        reconciliation:
-          reconciliation?.status === 'choose'
-            ? { candidates: reconciliation.candidates }
-            : undefined,
+        apiUserId: profile.id,
+        email: user.email,
+        emailAuthorized: true,
       }),
     );
     return redirect('/rewind', { headers });

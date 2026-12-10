@@ -31,54 +31,24 @@ export async function checkApi(api: ApiBinding): Promise<boolean> {
 
 export type Rewind = GetRewind200;
 
-export type Reconciliation = {
-  status: 'linked' | 'choose' | 'new';
-  userId: string;
-  candidates: Array<{ userId: string; names: string[] }>;
-};
-
-export async function reconcileGoogleUser(
+export async function authenticateGoogleUser(
   api: ApiBinding,
-  input: { googleSubject: string; firstName: string; lastName: string; token?: string },
-): Promise<Reconciliation | undefined> {
-  if (!input.token) return undefined;
-  try {
-    const response = await api.fetch('https://whatsapify-api.internal/v1/users/reconcile', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${input.token}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        googleSubject: input.googleSubject,
-        firstName: input.firstName,
-        lastName: input.lastName,
-      }),
-      signal: AbortSignal.timeout(10_000),
-    });
-    return response.ok ? response.json<Reconciliation>() : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-export async function mergeGoogleUser(
-  api: ApiBinding,
-  targetUserId: string,
-  sourceUserId: string,
-  token?: string,
-) {
-  if (!token) return false;
-  try {
-    const response = await api.fetch(
-      `https://whatsapify-api.internal/v1/users/${targetUserId}/merge`,
-      {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sourceUserId }),
-      },
-    );
-    return response.status === 204;
-  } catch {
-    return false;
-  }
+  input: { googleSubject: string; googleEmail: string; token?: string; userId?: string },
+): Promise<{ id: string } | undefined> {
+  if (!input.token) throw new Error('API token is not configured.');
+  const response = await api.fetch('https://whatsapify-api.internal/v1/users/google-auth', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${input.token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      googleSubject: input.googleSubject,
+      googleEmail: input.googleEmail,
+      userId: input.userId,
+    }),
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (response.status === 403) return undefined;
+  if (!response.ok) throw new Error('Google account lookup failed.');
+  return response.json<{ id: string }>();
 }
 
 export async function getRewind(

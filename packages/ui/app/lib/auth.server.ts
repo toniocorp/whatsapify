@@ -1,5 +1,7 @@
 import { createCookieSessionStorage } from 'react-router';
 
+import { type ApiBinding, authenticateGoogleUser } from './api.server';
+
 const callbackPath = '/auth/google/callback';
 const sessionMaxAge = 8 * 60 * 60;
 const oauthMaxAge = 10 * 60;
@@ -11,17 +13,15 @@ export interface AuthBindings {
   SESSION_SECRET?: string;
   API_TOKEN?: string;
   REWIND_CHAT_ID?: string;
-  AUTHORIZED_USERS?: string;
   ADMIN_USERS?: string;
 }
 
-export type ReconciliationCandidate = { userId: string; names: string[] };
 export type User = {
   googleSubject: string;
   name: string;
-  email?: string;
-  apiUserId?: string;
-  reconciliation?: { candidates: ReconciliationCandidate[] };
+  email: string;
+  apiUserId: string;
+  emailAuthorized: true;
 };
 type LoginState = { state: string; verifier: string; expiresAt: number };
 type UserSession = { user: User; expiresAt: number };
@@ -88,7 +88,11 @@ export function googleConfig(request: Request, env: AuthBindings = {}) {
   return { clientId, clientSecret, secret, redirectUri: redirect.href };
 }
 
-export async function getUser(request: Request, env: AuthBindings = {}): Promise<User | undefined> {
+export async function getUser(
+  request: Request,
+  env: AuthBindings,
+  api: ApiBinding,
+): Promise<User | undefined> {
   const secret = sessionSecret(env);
   if (!secret) return undefined;
 
@@ -99,29 +103,23 @@ export async function getUser(request: Request, env: AuthBindings = {}): Promise
   if (
     typeof expiresAt === 'number' &&
     expiresAt > Date.now() &&
-    isAuthorizedUser(user?.email, env.AUTHORIZED_USERS, env.ADMIN_USERS)
-  )
-    return user;
-}
-
-export function isAuthorizedUser(
-  email: string | undefined,
-  authorizedUsers: string | undefined,
-  adminUsers: string | undefined,
-) {
-  const userLists = [authorizedUsers, adminUsers].filter(
-    (users): users is string => users !== undefined,
-  );
-  if (userLists.length === 0) return true;
-  if (!email) return false;
-
-  const normalizedEmail = email.trim().toLowerCase();
-  return userLists.some((users) =>
-    users
-      .split(',')
-      .map((user) => user.trim().toLowerCase())
-      .some((user) => user === normalizedEmail),
-  );
+    user?.emailAuthorized === true &&
+    user.email &&
+    user.apiUserId
+  ) {
+    try {
+      const profile = await authenticateGoogleUser(api, {
+        googleEmail: user.email,
+        googleSubject: user.googleSubject,
+        token: env.API_TOKEN,
+        userId: user.apiUserId,
+      });
+      if (profile?.id === user.apiUserId) return user;
+    } catch {
+      // Fail closed when the current database authorization cannot be checked.
+      return undefined;
+    }
+  }
 }
 
 export function isAdminUser(email: string | undefined, adminUsers: string | undefined) {

@@ -17,40 +17,80 @@ const list = createRoute({
   responses: {
     200: {
       description: 'Users',
-      content: json(z.array(z.object({
-        id: userIdSchema,
-        preferredPseudo: z.string().nullable(),
-        aliases: z.array(z.string()),
-      }))),
+      content: json(
+        z.array(
+          z.object({
+            id: userIdSchema,
+            preferredPseudo: z.string().nullable(),
+            googleEmail: z.string().nullable(),
+            aliases: z.array(z.string()),
+          }),
+        ),
+      ),
     },
     ...messageAuthErrors,
   },
 });
-const reconcile = createRoute({
+const googleAuth = createRoute({
   method: 'post',
-  path: '/v1/users/reconcile',
+  path: '/v1/users/google-auth',
   tags: ['Users'],
-  summary: 'Link a Google profile to an unambiguous message identity',
+  summary: 'Resolve a verified Google email to its configured user (trusted caller only)',
   security,
   request: {
     body: {
       required: true,
-      content: json(z.strictObject({
-        googleSubject: z.string().trim().min(1).max(255),
-        firstName: z.string().trim().max(100),
-        lastName: z.string().trim().max(100),
-      })),
+      content: json(
+        z.strictObject({
+          googleEmail: z.string().trim().toLowerCase().email().max(254),
+          googleSubject: z.string().trim().min(1).max(255),
+          userId: userIdSchema
+            .optional()
+            .describe('Check an existing session without linking a subject'),
+        }),
+      ),
+    },
+  },
+  responses: {
+    200: { description: 'Authorized user', content: json(z.object({ id: userIdSchema })) },
+    403: error('Google account is not configured for a user or conflicts with its linked subject'),
+    ...inputErrors,
+    ...messageAuthErrors,
+  },
+});
+const patch = createRoute({
+  method: 'patch',
+  path: '/v1/users/{userId}',
+  tags: ['Users'],
+  summary: 'Configure the Google email and preferred pseudonym of an existing user',
+  security,
+  request: {
+    params,
+    body: {
+      required: true,
+      content: json(
+        z
+          .strictObject({
+            googleEmail: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+            preferredPseudo: z.string().trim().min(1).max(256).nullable().optional(),
+          })
+          .refine((value) => Object.keys(value).length > 0, 'Provide at least one field.'),
+      ),
     },
   },
   responses: {
     200: {
-      description: 'Reconciliation result',
-      content: json(z.object({
-        status: z.enum(['linked', 'choose', 'new']),
-        userId: userIdSchema,
-        candidates: z.array(z.object({ userId: userIdSchema, names: z.array(z.string()) })),
-      })),
+      description: 'Updated user',
+      content: json(
+        z.object({
+          id: userIdSchema,
+          googleEmail: z.string().nullable(),
+          preferredPseudo: z.string().nullable(),
+        }),
+      ),
     },
+    404: error('User not found'),
+    409: error('Google email is already assigned to another user'),
     ...inputErrors,
     ...messageAuthErrors,
   },
@@ -73,44 +113,32 @@ const merge = createRoute({
   },
 });
 
-const linkProfile = createRoute({
-  method: 'post',
-  path: '/v1/users/{userId}/google-profile',
-  tags: ['Users'],
-  summary: 'Link a Google subject verified by a trusted caller and set the preferred pseudo',
-  security,
-  request: {
-    params,
-    body: {
-      required: true,
-      content: json(
-        z.strictObject({
-          googleSubject: z.string().trim().min(1).max(255),
-          preferredPseudo: z.string().trim().min(1).max(256),
-        }),
-      ),
-    },
-  },
-  responses: {
-    200: {
-      description: 'Profile linked',
-      content: json(z.object({ id: userIdSchema, preferredPseudo: z.string().nullable() })),
-    },
-    409: error('User is missing or Google subject conflicts with an existing identity'),
-    ...inputErrors,
-    ...messageAuthErrors,
-  },
-});
-
 export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
   app.use('/v1/users', requireApiToken);
   app.use('/v1/users/*', requireApiToken);
 
   app.openapi(list, async (context) => context.json(await userService(context.env.DB).list(), 200));
 
-  app.openapi(reconcile, async (context) => {
-    const result = await userService(context.env.DB).reconcileGoogleProfile(context.req.valid('json'));
-    return context.json(result, 200);
+  app.openapi(googleAuth, async (context) => {
+    const { googleEmail, googleSubject, userId } = context.req.valid('json');
+    const profile = await userService(context.env.DB).authenticateGoogle(
+      googleEmail,
+      googleSubject,
+      userId,
+    );
+    if (!profile) return context.json({ error: 'Google account is not authorized.' }, 403);
+    return context.json(profile, 200);
+  });
+
+  app.openapi(patch, async (context) => {
+    const result = await userService(context.env.DB).patch(
+      context.req.valid('param').userId,
+      context.req.valid('json'),
+    );
+    if (result.status === 'missing') return context.json({ error: 'User not found.' }, 404);
+    if (result.status === 'conflict')
+      return context.json({ error: 'Google email is already assigned to another user.' }, 409);
+    return context.json(result.profile, 200);
   });
 
   app.openapi(merge, async (context) => {
@@ -119,21 +147,5 @@ export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
     const merged = await userService(context.env.DB).merge(sourceUserId, userId);
     if (!merged) return context.json({ error: 'Identities cannot be merged.' }, 409);
     return context.body(null, 204);
-  });
-
-  app.openapi(linkProfile, async (context) => {
-    const { userId } = context.req.valid('param');
-    const { googleSubject, preferredPseudo } = context.req.valid('json');
-    const profile = await userService(context.env.DB).linkGoogleProfile(
-      userId,
-      googleSubject,
-      preferredPseudo,
-    );
-    if (!profile)
-      return context.json(
-        { error: 'User is missing or the Google subject is already linked.' },
-        409,
-      );
-    return context.json(profile, 200);
   });
 }

@@ -14,7 +14,7 @@ export const headers: HeadersFunction = ({ loaderHeaders }) => loaderHeaders;
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
   const headers = { 'Cache-Control': 'no-store' };
-  if (await getUser(request, context.auth ?? {})) return redirect('/rewind', { headers });
+  if (await getUser(request, context.auth ?? {}, context.api)) return redirect('/rewind', { headers });
 
   const result = new URL(request.url).searchParams.get('login');
   const loginErrors: Record<string, string> = {
