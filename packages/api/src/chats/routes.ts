@@ -4,6 +4,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { WorkerEnv } from '../bindings.js';
 import { chatIdSchema, error, inputErrors, json, userIdSchema } from '../contract.js';
 import { messageAuthErrors, requireApiToken } from '../message-auth.js';
+import { syncChatPlaylists } from '../playlist-sync.js';
 import { chatService } from './service.js';
 
 const base = '/v1/chats';
@@ -112,6 +113,32 @@ const participants = createRoute({
   },
 });
 
+const playlistSync = createRoute({
+  ...common,
+  method: 'post',
+  path: '/v1/chats/{chatId}/playlist/sync',
+  summary: 'Synchronize a chat playlist immediately',
+  request: { params },
+  responses: {
+    200: {
+      description: 'Playlist synchronized',
+      content: json(
+        z.object({
+          chatId: chatIdSchema,
+          playlistId: z.string(),
+          added: z.number().int().nonnegative(),
+          reordered: z.number().int().nonnegative(),
+        }),
+      ),
+    },
+    409: error('Chat has no Spotify playlist configured'),
+    502: error('Spotify could not synchronize the playlist'),
+    ...invalid,
+    ...notFound,
+    ...messageAuthErrors,
+  },
+});
+
 export function registerChatRoutes(app: OpenAPIHono<WorkerEnv>) {
   app.use('/v1/chats/*', requireApiToken);
 
@@ -150,5 +177,29 @@ export function registerChatRoutes(app: OpenAPIHono<WorkerEnv>) {
     const service = chatService(context.env.DB);
     if (!(await service.get(chatId))) return context.json({ error: 'Chat not found.' }, 404);
     return context.json(await service.participants(chatId, context.req.valid('query')), 200);
+  });
+  app.openapi(playlistSync, async (context) => {
+    const { chatId } = context.req.valid('param');
+    const chat = await chatService(context.env.DB).get(chatId);
+    if (!chat) return context.json({ error: 'Chat not found.' }, 404);
+    if (!chat.spotifyPlaylistId) {
+      return context.json({ error: 'Chat has no Spotify playlist configured.' }, 409);
+    }
+    const result = (await syncChatPlaylists(context.env.DB, context.env, chatId)).chats[0];
+    if (!result || 'error' in result) {
+      return context.json(
+        { error: result && 'error' in result ? String(result.error) : 'Spotify sync failed.' },
+        502,
+      );
+    }
+    return context.json(
+      {
+        chatId: String(result.chatId),
+        playlistId: String(result.playlistId),
+        added: Number(result.added),
+        reordered: Number(result.reordered),
+      },
+      200,
+    );
   });
 }

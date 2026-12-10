@@ -8,9 +8,12 @@ import { spotifyTokenService } from './spotify-token.js';
 export async function syncChatPlaylists(
   binding: D1Database,
   env: Parameters<typeof spotifyTokenService>[0],
+  chatId?: string,
 ) {
   const db = drizzle(binding);
-  const configured = await db.select().from(chats);
+  const configured = chatId
+    ? await db.select().from(chats).where(eq(chats.id, chatId))
+    : await db.select().from(chats);
   const results: Array<Record<string, unknown>> = [];
   if (!env.SPOTIFY_REFRESH_TOKEN) {
     return {
