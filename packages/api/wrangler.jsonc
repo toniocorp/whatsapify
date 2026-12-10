@@ -22,7 +22,7 @@
     },
   ],
   "triggers": {
-    "crons": ["*/15 * * * *", "0 0,12 * * *"],
+    "crons": ["*/15 * * * *","0 0,12 * * *"],
   },
   "observability": {
     "logs": {
@@ -35,6 +35,6 @@
       "enabled": false,
       "head_sampling_rate": 1,
       "persist": true,
-    }
+    },
   },
 }
