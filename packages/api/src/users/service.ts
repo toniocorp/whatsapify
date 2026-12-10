@@ -38,9 +38,21 @@ export function userService(binding: D1Database) {
   };
 
   const nameScore = (alias: string, firstName: string, lastName: string) => {
+    const normalizedAlias = normalize(alias);
+    const normalizedFirstName = normalize(firstName);
+    const normalizedLastName = normalize(lastName);
+    if (
+      normalizedAlias &&
+      (normalizedAlias === normalizedFirstName || normalizedAlias === normalizedLastName)
+    ) {
+      // WhatsApp exports often contain only a first name while Google returns
+      // both first and last names. Treat an exact single-name match as a
+      // strong candidate instead of averaging it down with the missing name.
+      return 0.86;
+    }
     const target = normalize(`${firstName} ${lastName}`);
     const targetTokens = target.split(' ').filter(Boolean);
-    const aliasTokens = normalize(alias).split(' ').filter(Boolean);
+    const aliasTokens = normalizedAlias.split(' ').filter(Boolean);
     if (!targetTokens.length || !aliasTokens.length) return 0;
     const tokenScore =
       targetTokens.reduce(
