@@ -11,3 +11,4 @@ detailed_contributions.txt
 .dev.vars.*
 !.dev.vars.example
 /packages/ui/build/
+generated
