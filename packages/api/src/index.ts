@@ -47,6 +47,11 @@ const app = new OpenAPIHono<WorkerEnv>({
 app.use('/v1/*', async (context, next) => {
   if (context.req.method === 'POST' || context.req.method === 'PATCH') {
     const mediaType = context.req.header('Content-Type')?.split(';', 1)[0].trim().toLowerCase();
+    const bodylessAction = context.req.path.endsWith('/playlist/sync');
+    if (!mediaType && bodylessAction) {
+      await next();
+      return;
+    }
     const expected =
       context.req.path === importPath
         ? ['multipart/form-data']
