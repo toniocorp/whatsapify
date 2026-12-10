@@ -168,7 +168,7 @@ export async function syncPlaylistToTrackOrder(
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uris: batch.map((id) => `spotify:track:${id}`) }),
     });
-    await response.body?.cancel();
+    await response.json().catch(() => undefined);
     if (response.status !== 201 && response.status !== 200) {
       throw new Error(`Spotify returned HTTP ${response.status} while adding tracks.`);
     }
