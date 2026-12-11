@@ -9,7 +9,8 @@
     "typecheck": "pnpm --filter @whatsapify/core build && pnpm -r typecheck",
     "lint": "oxlint",
     "format": "oxlint --fix && oxfmt",
-    "format:check": "oxlint && oxfmt --check"
+    "format:check": "oxlint && oxfmt --check",
+    "test:spotify": "pnpm --filter @whatsapify/core build && pnpm --filter @whatsapify/api build && pnpm --filter @whatsapify/ui build && node --test tests/spotify-auth.test.mjs"
   },
   "devDependencies": {
     "orval": "^8.52.0",

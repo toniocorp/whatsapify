@@ -102,9 +102,11 @@ Messages return a stable `userId`, an `authorName` for display, and any Spotify 
 
 WhatsApp aliases are exact, chat-scoped reconciliation keys. When a known user changes their pseudonym, send the new `authorPseudo` with that user's `userId`. If both pseudonyms already have provisional users, call `POST /v1/users/{userId}/merge` with `{ "sourceUserId": "…" }`. This transfers messages, aliases, and reactions to the target user. Confirm that the aliases belong to the same person before merging.
 
-Configure sign-in with the API-token-protected `PATCH /v1/users/{userId}` endpoint, for example `{ "googleEmail": "person@gmail.com", "preferredPseudo": "Person" }`. `GET /v1/users` includes each user's `googleEmail`. Emails are trimmed, lowercased, and unique; duplicate assignments return 409, unknown users return 404, and `null` removes access. Imported users start without an email and cannot sign in until configured. Changing an email clears its previous Google subject binding. Apply the database migration and configure emails before enabling the updated UI.
+Configure sign-in with the API-token-protected `PATCH /v1/users/{userId}` endpoint, for example `{ "spotifyId": "your-spotify-account-id", "preferredPseudo": "Person" }`. `GET /v1/users` includes each user's `spotifyId`. IDs are trimmed, case-sensitive, and unique; duplicate assignments return 409, unknown users return 404, and `null` removes access. Imported users start without a Spotify ID and cannot sign in until configured.
 
-After Google verifies the email, the UI calls the trusted `POST /v1/users/google-auth` endpoint with `googleEmail` and `googleSubject`. This resolves only the configured identity and binds its Google subject; it never creates users, matches names, or merges profiles. The old reconciliation and Google-profile endpoints have been removed. Sessions are checked against the database on authenticated page loads, and old sessions must sign in again.
+The UI resolves the authorized Spotify profile through `GET https://api.spotify.com/v1/me`, using its immutable `account_id` when available (falling back to `id` for older responses). Configure that same identifier in the user table and `ADMIN_USERS`; do not use a display name or email. The trusted `POST /v1/users/spotify-auth` endpoint looks up only the configured identity; it never creates users, matches names, or merges profiles. Sessions are checked against the database on authenticated page loads and before issuing playback tokens.
+
+Migration `0003` removes the Google identity columns and adds an empty, unique `spotify_id` column. It preserves user IDs, aliases, messages, reactions, and participation. Apply it and assign Spotify IDs through the protected API before enabling the updated UI. Google sessions no longer grant access. Google identities cannot be automatically converted to Spotify identities.
 
 D1 can store one reaction per user per message. WhatsApp text exports currently provide no reaction events, so the existing import flow leaves reactions empty.
 
@@ -126,21 +128,25 @@ The import creates missing authors and skips duplicates by chat, resolved user, 
 
 ## Web UI
 
-Run `pnpm dev:ui` and open [http://localhost:8788](http://localhost:8788). This builds the UI SSR bundle and starts it through Wrangler so `.dev.vars` is available. Start the API separately with `pnpm dev:api` when local API access is needed.
+Run `pnpm dev:ui` and open [http://127.0.0.1:8788](http://127.0.0.1:8788). This builds the UI SSR bundle and starts it through Wrangler so `.dev.vars` is available. Start the API separately with `pnpm dev:api` when local API access is needed.
 
 The signed-in dashboard checks API health through server-side HTTP requests to `WHATSAPIFY_API_URL`. It uses Tailwind CSS and shadcn/ui with Base UI primitives.
 
 To deploy the UI separately, deploy the API Worker first, then set `WHATSAPIFY_API_URL` to its HTTPS URL before deploying the UI.
 
-### Google sign-in
+### Spotify sign-in and playback
 
-Use a Google OAuth client of type **Web application** and register `http://localhost:8788/auth/google/callback` as an authorized redirect URI. Fill in `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `SESSION_SECRET` in `packages/ui/.dev.vars`, then restart `pnpm dev:ui`. Generate the session secret with `openssl rand -hex 32`. Configure allowed Google emails through the user PATCH API. `ADMIN_USERS` remains a comma-separated list for admin permissions, but admins must also have a configured database email to sign in. The checked-in example lists the required settings.
+Create a Spotify developer application with Web API and Web Playback SDK enabled. Register `http://127.0.0.1:8788/auth/spotify/callback` as its redirect URI. Open the UI at `127.0.0.1` too. Copy `packages/ui/.dev.vars.example` to `.dev.vars` and fill in `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`, `SPOTIFY_REDIRECT_URI`, and `SESSION_SECRET` (at least 32 characters; generate with `openssl rand -hex 32`). Retain `WHATSAPIFY_API_URL`, `API_TOKEN`, and `REWIND_CHAT_ID`. `ADMIN_USERS` is a comma-separated list of Spotify account IDs, each also configured on an authorized user row. Restart the dev server after changing variables.
 
-For a deployed UI, use its HTTPS callback URL as `GOOGLE_REDIRECT_URI` and register the same URL with Google. Set `GOOGLE_CLIENT_SECRET` and `SESSION_SECRET` as secrets on the UI Worker.
+For deployment, register the UI's exact HTTPS callback URL and set it as `SPOTIFY_REDIRECT_URI`. Set `SPOTIFY_CLIENT_SECRET`, `SESSION_SECRET`, and `API_TOKEN` as Worker secrets. The UI's per-listener OAuth connection is separate from the API Worker's existing playlist-management credentials; keep those API settings.
+
+Login uses state and PKCE. Refresh tokens are encrypted inside the signed HttpOnly session cookie, and only short-lived access tokens reach the browser through a same-origin POST endpoint. Browser playback requires Spotify Premium and access to your Spotify developer app. The requested scopes are `streaming`, `user-read-email`, `user-read-private`, and `user-modify-playback-state`. Spotify's current developer access limits also apply.
+
+The dashboard includes a compact playlist embed and a custom player; clicking track titles or Play starts playback on the website. The rewind shares the custom player across its panels. Panels can call `useSpotifyPlayback().play(spotifyUriOrUrl)` to select a track, album, or playlist. No panel soundtrack is selected yet. Playback must first be enabled by a user gesture in browsers that block autoplay; Premium, connection, and playback errors appear in the player.
 
 ### Admin workspace
 
-Administrators configured in `ADMIN_USERS` can use `/admin` to create users, edit their display name and Google email, and link provisional message profiles. Setting an email grants sign-in access; clearing it revokes access. Linking a message profile permanently transfers its messages, aliases, reactions, and chat participation into the selected user, and requires confirmation that both profiles belong to the same person. Profiles already linked to Google cannot be merged away.
+Administrators configured in `ADMIN_USERS` can use `/admin` to create users, edit their display name and Spotify ID, and link provisional message profiles. Setting a Spotify ID grants sign-in access; clearing it revokes access. Linking a message profile permanently transfers its messages, aliases, reactions, and chat participation into the selected user, and requires confirmation that both profiles belong to the same person. Profiles already linked to Spotify cannot be merged away.
 
 Playlist management shows each chat's Spotify playlist, live playlist size, unique shared tracks, and tracks waiting to be added. Administrators can change or clear the playlist ID and synchronize immediately. Counts load independently of the user list and can be refreshed. Failed Spotify reads display unavailable counts, not zero. Sync history is recorded in KV for each chat/playlist pair, for both manual and scheduled runs; historical runs before this change have no recorded timestamp. The last successful sync describes Whatsapify's synchronization, not the last external edit in Spotify.
 

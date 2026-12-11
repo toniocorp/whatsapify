@@ -15,7 +15,7 @@ type RewindMessage = {
   authorName: string;
   body: string;
   sentAt: string;
-  googleSubject: string | null;
+  spotifyId: string | null;
 };
 type ArtistInfo = {
   name: string;
@@ -83,12 +83,12 @@ export function rewindService(binding: D1Database) {
 
   return {
     async get({
-      googleSubject,
+      spotifyId,
       year,
       chatId,
       allTime,
     }: {
-      googleSubject: string;
+      spotifyId: string;
       year: number;
       chatId?: string;
       allTime?: boolean;
@@ -115,7 +115,7 @@ export function rewindService(binding: D1Database) {
         authorName: sql<string>`coalesce(${users.preferredPseudo}, ${messages.authorPseudo})`,
         body: messages.body,
         sentAt: messages.sentAt,
-        googleSubject: users.googleSubject,
+        spotifyId: users.spotifyId,
       };
       const [rows, allRows] = (await Promise.all([
         db
@@ -164,7 +164,8 @@ export function rewindService(binding: D1Database) {
       const trackCounts = new Map<string, number>();
       const trackCountsByUser = new Map<string, Map<string, number>>();
       const trackOccurrences: Array<{ trackId: string; sharedBy: string; sharedAt: string }> = [];
-      const allTrackOccurrences: Array<{ trackId: string; sharedBy: string; sharedAt: string }> = [];
+      const allTrackOccurrences: Array<{ trackId: string; sharedBy: string; sharedAt: string }> =
+        [];
       const globalHours: number[] = [];
       let currentUserId: string | undefined;
       for (const row of statsRows) {
@@ -184,7 +185,7 @@ export function rewindService(binding: D1Database) {
         user.hours.push(hour);
         globalHours.push(hour);
         usersById.set(row.userId, user);
-        if (row.googleSubject === googleSubject) currentUserId = row.userId;
+        if (row.spotifyId === spotifyId) currentUserId = row.userId;
         const userTracks = trackCountsByUser.get(row.userId) ?? new Map<string, number>();
         for (const trackId of trackIds) {
           addCount(trackCounts, trackId, 1);
@@ -203,14 +204,14 @@ export function rewindService(binding: D1Database) {
       ].sort((a, b) => b - a);
       const trackInfo = new Map<string, ArtistInfo[]>();
       await Promise.all(
-        [...new Set([...trackCounts.keys(), ...allTrackOccurrences.map(({ trackId }) => trackId)])].map(
-          async (trackId) => {
+        [
+          ...new Set([...trackCounts.keys(), ...allTrackOccurrences.map(({ trackId }) => trackId)]),
+        ].map(async (trackId) => {
           const linked = (artistIdsByTrack.get(trackId) ?? [])
             .map((id) => storedById.get(id))
             .filter((artist): artist is ArtistInfo => Boolean(artist));
           trackInfo.set(trackId, linked.length ? linked : [await artistForTrack(trackId)]);
-          },
-        ),
+        }),
       );
       const artistCounts = new Map<string, number>();
       const artistMeta = new Map<

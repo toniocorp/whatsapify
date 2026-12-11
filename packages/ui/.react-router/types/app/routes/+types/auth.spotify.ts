@@ -2,10 +2,10 @@
 
 import type { GetInfo, GetAnnotations } from "react-router/internal";
 
-type Module = typeof import("../auth.google_.callback.js")
+type Module = typeof import("../auth.spotify.js")
 
 type Info = GetInfo<{
-  file: "routes/auth.google_.callback.ts",
+  file: "routes/auth.spotify.ts",
   module: Module
 }>
 
@@ -13,8 +13,8 @@ type Matches = | [{
   id: "root";
   module: typeof import("../../root.js");
 }, {
-  id: "routes/auth.google_.callback";
-  module: typeof import("../auth.google_.callback.js");
+  id: "routes/auth.spotify";
+  module: typeof import("../auth.spotify.js");
 }];
 
 type Annotations = GetAnnotations<Info & { module: Module, matches: Matches }, false>;

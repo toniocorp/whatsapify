@@ -14,10 +14,10 @@ type Pages = {
   "/": {
     params: {};
   };
-  "/auth/google": {
+  "/auth/spotify": {
     params: {};
   };
-  "/auth/google/callback": {
+  "/auth/spotify/callback": {
     params: {};
   };
   "/rewind": {
@@ -47,6 +47,9 @@ type Pages = {
   "/rewind/finish": {
     params: {};
   };
+  "/api/spotify-token": {
+    params: {};
+  };
   "/dashboard": {
     params: {};
   };
@@ -61,19 +64,19 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": | {
     id: "root";
-    page: "/" | "/auth/google" | "/auth/google/callback" | "/rewind" | "/rewind/intro" | "/rewind/contribution" | "/rewind/artist" | "/rewind/shared-artist" | "/rewind/posting-time" | "/rewind/genres" | "/rewind/spotify-buddy" | "/rewind/finish" | "/dashboard" | "/admin" | "/logout";
+    page: "/" | "/auth/spotify" | "/auth/spotify/callback" | "/rewind" | "/rewind/intro" | "/rewind/contribution" | "/rewind/artist" | "/rewind/shared-artist" | "/rewind/posting-time" | "/rewind/genres" | "/rewind/spotify-buddy" | "/rewind/finish" | "/api/spotify-token" | "/dashboard" | "/admin" | "/logout";
   };
   "routes/_index.tsx": | {
     id: "routes/_index";
     page: | "/";
   };
-  "routes/auth.google.ts": | {
-    id: "routes/auth.google";
-    page: | "/auth/google";
+  "routes/auth.spotify.ts": | {
+    id: "routes/auth.spotify";
+    page: | "/auth/spotify";
   };
-  "routes/auth.google_.callback.ts": | {
-    id: "routes/auth.google_.callback";
-    page: | "/auth/google/callback";
+  "routes/auth.spotify_.callback.ts": | {
+    id: "routes/auth.spotify_.callback";
+    page: | "/auth/spotify/callback";
   };
   "routes/rewind.tsx": | {
     id: "routes/rewind";
@@ -115,6 +118,10 @@ type RouteFiles = {
     id: "routes/rewind/finish";
     page: | "/rewind/finish";
   };
+  "routes/api.spotify-token.ts": | {
+    id: "routes/api.spotify-token";
+    page: | "/api/spotify-token";
+  };
   "routes/dashboard.tsx": | {
     id: "routes/dashboard";
     page: | "/dashboard";
@@ -132,8 +139,8 @@ type RouteFiles = {
 type RouteModules = {
   "root": typeof import("./app/root.tsx");
   "routes/_index": typeof import("./app/routes/_index.tsx");
-  "routes/auth.google": typeof import("./app/routes/auth.google.ts");
-  "routes/auth.google_.callback": typeof import("./app/routes/auth.google_.callback.ts");
+  "routes/auth.spotify": typeof import("./app/routes/auth.spotify.ts");
+  "routes/auth.spotify_.callback": typeof import("./app/routes/auth.spotify_.callback.ts");
   "routes/rewind": typeof import("./app/routes/rewind.tsx");
   "routes/rewind/index": typeof import("./app/routes/rewind/index.tsx");
   "routes/rewind/intro": typeof import("./app/routes/rewind/intro.tsx");
@@ -144,6 +151,7 @@ type RouteModules = {
   "routes/rewind/genres": typeof import("./app/routes/rewind/genres.tsx");
   "routes/rewind/spotify-buddy": typeof import("./app/routes/rewind/spotify-buddy.tsx");
   "routes/rewind/finish": typeof import("./app/routes/rewind/finish.tsx");
+  "routes/api.spotify-token": typeof import("./app/routes/api.spotify-token.ts");
   "routes/dashboard": typeof import("./app/routes/dashboard.tsx");
   "routes/admin": typeof import("./app/routes/admin.tsx");
   "routes/logout": typeof import("./app/routes/logout.ts");

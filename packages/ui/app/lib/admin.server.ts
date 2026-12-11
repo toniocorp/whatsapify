@@ -3,7 +3,7 @@ import type { ApiBinding } from './api.server';
 export type ManagedUser = {
   id: string;
   preferredPseudo: string | null;
-  googleEmail: string | null;
+  spotifyId: string | null;
   aliases: string[];
   canMerge: boolean;
   messageCount: number;

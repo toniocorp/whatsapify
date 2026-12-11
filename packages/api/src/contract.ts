@@ -125,7 +125,7 @@ export const rewind = createRoute({
   security: [{ apiBearer: [] }],
   request: {
     query: z.object({
-      googleSubject: z.string().trim().min(1).max(255),
+      spotifyId: z.string().trim().min(1).max(255),
       year: z.coerce.number().int().min(2000).max(2100),
       chatId: chatIdSchema.optional(),
       allTime: z.coerce.boolean().optional(),

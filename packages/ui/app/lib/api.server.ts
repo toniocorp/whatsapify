@@ -31,30 +31,29 @@ export async function checkApi(api: ApiBinding): Promise<boolean> {
 
 export type Rewind = GetRewind200;
 
-export async function authenticateGoogleUser(
+export async function authenticateSpotifyUser(
   api: ApiBinding,
-  input: { googleSubject: string; googleEmail: string; token?: string; userId?: string },
+  input: { spotifyId: string; token?: string; userId?: string },
 ): Promise<{ id: string } | undefined> {
   if (!input.token) throw new Error('API token is not configured.');
-  const response = await api.fetch('https://whatsapify-api.internal/v1/users/google-auth', {
+  const response = await api.fetch('https://whatsapify-api.internal/v1/users/spotify-auth', {
     method: 'POST',
     headers: { Authorization: `Bearer ${input.token}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      googleSubject: input.googleSubject,
-      googleEmail: input.googleEmail,
+      spotifyId: input.spotifyId,
       userId: input.userId,
     }),
     signal: AbortSignal.timeout(10_000),
   });
   if (response.status === 403) return undefined;
-  if (!response.ok) throw new Error('Google account lookup failed.');
+  if (!response.ok) throw new Error('Spotify account lookup failed.');
   return response.json<{ id: string }>();
 }
 
 export async function getRewind(
   api: ApiBinding,
   options: {
-    googleSubject: string;
+    spotifyId: string;
     year: number;
     token?: string;
     chatId?: string;
@@ -68,7 +67,7 @@ export async function getRewind(
     );
     const response = await client.getRewind(
       {
-        googleSubject: options.googleSubject,
+        spotifyId: options.spotifyId,
         year: options.year,
         chatId: options.chatId,
         allTime: options.allTime,

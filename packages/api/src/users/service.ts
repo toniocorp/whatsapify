@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 
 import {
@@ -14,12 +14,12 @@ export function userService(binding: D1Database) {
   const db = drizzle(binding);
 
   return {
-    async create(input: { googleEmail?: string | null; preferredPseudo?: string | null }) {
+    async create(input: { spotifyId?: string | null; preferredPseudo?: string | null }) {
       const [profile] = await db
         .insert(users)
         .values({
           id: crypto.randomUUID().replaceAll('-', ''),
-          googleEmail: input.googleEmail?.trim().toLowerCase() ?? null,
+          spotifyId: input.spotifyId?.trim() ?? null,
           preferredPseudo: input.preferredPseudo ?? null,
         })
         .onConflictDoNothing()
@@ -31,14 +31,11 @@ export function userService(binding: D1Database) {
         .select({
           id: users.id,
           preferredPseudo: users.preferredPseudo,
-          googleEmail: users.googleEmail,
+          spotifyId: users.spotifyId,
           pseudo: userAliases.pseudo,
           chatName: chats.name,
           chatId: userAliases.chatId,
-          canMerge:
-            sql<boolean>`users.google_subject is null and users.google_email is null`.mapWith(
-              Boolean,
-            ),
+          canMerge: sql<boolean>`users.spotify_id is null`.mapWith(Boolean),
           messageCount:
             sql<number>`(select count(*) from messages where user_id = users.id)`.mapWith(Number),
         })
@@ -50,7 +47,7 @@ export function userService(binding: D1Database) {
         {
           id: string;
           preferredPseudo: string | null;
-          googleEmail: string | null;
+          spotifyId: string | null;
           aliases: string[];
           messageProfiles: Array<{ chatId: string; chatName: string; pseudo: string }>;
           canMerge: boolean;
@@ -61,7 +58,7 @@ export function userService(binding: D1Database) {
         const user = result.get(row.id) ?? {
           id: row.id,
           preferredPseudo: row.preferredPseudo,
-          googleEmail: row.googleEmail,
+          spotifyId: row.spotifyId,
           aliases: [],
           messageProfiles: [],
           canMerge: row.canMerge,
@@ -78,36 +75,16 @@ export function userService(binding: D1Database) {
       }
       return [...result.values()];
     },
-    async authenticateGoogle(googleEmail: string, googleSubject: string, userId?: string) {
-      if (userId) {
-        return db
-          .select({ id: users.id })
-          .from(users)
-          .where(
-            and(
-              eq(users.id, userId),
-              eq(users.googleEmail, googleEmail.trim().toLowerCase()),
-              eq(users.googleSubject, googleSubject),
-            ),
-          )
-          .get();
-      }
-      const [profile] = await db
-        .update(users)
-        .set({ googleSubject })
-        .where(
-          and(
-            eq(users.googleEmail, googleEmail.trim().toLowerCase()),
-            or(isNull(users.googleSubject), eq(users.googleSubject, googleSubject)),
-            sql`not exists (select 1 from users as other where other.google_subject = ${googleSubject} and other.id <> users.id)`,
-          ),
-        )
-        .returning({ id: users.id });
-      return profile;
+    async authenticateSpotify(spotifyId: string, userId?: string) {
+      return db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.spotifyId, spotifyId), userId ? eq(users.id, userId) : undefined))
+        .get();
     },
     async patch(
       userId: string,
-      input: { googleEmail?: string | null; preferredPseudo?: string | null },
+      input: { spotifyId?: string | null; preferredPseudo?: string | null },
     ) {
       const existing = await db
         .select({ id: users.id })
@@ -115,28 +92,26 @@ export function userService(binding: D1Database) {
         .where(eq(users.id, userId))
         .get();
       if (!existing) return { status: 'missing' as const };
-      const googleEmail = input.googleEmail?.trim().toLowerCase() ?? null;
+      const spotifyId = input.spotifyId?.trim() ?? null;
       const [profile] = await db
         .update(users)
         .set({
           ...input,
-          ...(input.googleEmail !== undefined
+          ...(input.spotifyId !== undefined
             ? {
-                googleEmail,
-                // Changing the allowed account invalidates its previous subject binding.
-                googleSubject: sql`case when google_email = ${googleEmail} then google_subject else null end`,
+                spotifyId,
               }
             : {}),
         })
         .where(
           and(
             eq(users.id, userId),
-            sql`not exists (select 1 from users where google_email = ${googleEmail} and id <> ${userId})`,
+            sql`not exists (select 1 from users where spotify_id = ${spotifyId} and id <> ${userId})`,
           ),
         )
         .returning({
           id: users.id,
-          googleEmail: users.googleEmail,
+          spotifyId: users.spotifyId,
           preferredPseudo: users.preferredPseudo,
         });
       return profile ? { status: 'updated' as const, profile } : { status: 'conflict' as const };
@@ -146,7 +121,7 @@ export function userService(binding: D1Database) {
       // D1 batch, including reactions and ownership of the original aliases.
       const canMerge = sql`${sourceId} <> ${targetId}
         and exists (select 1 from users where id = ${targetId})
-        and exists (select 1 from users where id = ${sourceId} and google_subject is null and google_email is null)`;
+        and exists (select 1 from users where id = ${sourceId} and spotify_id is null)`;
       const [, , , , , , removed] = await db.batch([
         db
           .update(messages)

@@ -1,6 +1,7 @@
 import { Outlet, data, redirect, useLoaderData } from 'react-router';
 import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 
+import { SpotifyPlayerProvider } from '@/components/spotify-player';
 import { getRewind } from '@/lib/api.server';
 import { getUser } from '@/lib/auth.server';
 
@@ -20,7 +21,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       ? requestedYear
       : currentYear;
   const rewind = await getRewind(context.api, {
-    googleSubject: user.googleSubject,
+    spotifyId: user.spotifyId,
     year,
     token: context.auth.API_TOKEN,
     chatId: context.auth.REWIND_CHAT_ID,
@@ -36,6 +37,10 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 export default function Workspace() {
   const { rewind } = useLoaderData<typeof loader>();
   return (
-    <main className="relative z-10 min-h-screen">{rewind && <Outlet context={{ rewind }} />}</main>
+    <SpotifyPlayerProvider>
+      <main className="relative z-10 min-h-screen pb-28">
+        {rewind && <Outlet context={{ rewind }} />}
+      </main>
+    </SpotifyPlayerProvider>
   );
 }

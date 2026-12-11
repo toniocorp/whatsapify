@@ -12,7 +12,7 @@ const list = createRoute({
   method: 'get',
   path: '/v1/users',
   tags: ['Users'],
-  summary: 'List message and Google-linked user identities',
+  summary: 'List message and Spotify-linked user identities',
   security,
   responses: {
     200: {
@@ -22,7 +22,7 @@ const list = createRoute({
           z.object({
             id: userIdSchema,
             preferredPseudo: z.string().nullable(),
-            googleEmail: z.string().nullable(),
+            spotifyId: z.string().nullable(),
             aliases: z.array(z.string()),
             canMerge: z.boolean(),
             messageCount: z.number(),
@@ -41,48 +41,47 @@ const create = createRoute({
   path: '/v1/users',
   tags: ['Users'],
   security,
-  summary: 'Create a user and optionally grant Google sign-in access',
+  summary: 'Create a user and optionally grant Spotify sign-in access',
   request: {
     body: {
       required: true,
       content: json(
         z.strictObject({
           preferredPseudo: z.string().trim().min(1).max(256),
-          googleEmail: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+          spotifyId: z.string().trim().min(1).max(255).nullable().optional(),
         }),
       ),
     },
   },
   responses: {
     201: { description: 'Created user', content: json(z.object({ id: userIdSchema })) },
-    409: error('Google email is already assigned to another user'),
+    409: error('Spotify ID is already assigned to another user'),
     ...inputErrors,
     ...messageAuthErrors,
   },
 });
-const googleAuth = createRoute({
+const spotifyAuth = createRoute({
   method: 'post',
-  path: '/v1/users/google-auth',
+  path: '/v1/users/spotify-auth',
   tags: ['Users'],
-  summary: 'Resolve a verified Google email to its configured user (trusted caller only)',
+  summary: 'Resolve a verified Spotify ID to its configured user (trusted caller only)',
   security,
   request: {
     body: {
       required: true,
       content: json(
         z.strictObject({
-          googleEmail: z.string().trim().toLowerCase().email().max(254),
-          googleSubject: z.string().trim().min(1).max(255),
+          spotifyId: z.string().trim().min(1).max(255),
           userId: userIdSchema
             .optional()
-            .describe('Check an existing session without linking a subject'),
+            .describe('Check an existing session against the current access list'),
         }),
       ),
     },
   },
   responses: {
     200: { description: 'Authorized user', content: json(z.object({ id: userIdSchema })) },
-    403: error('Google account is not configured for a user or conflicts with its linked subject'),
+    403: error('Spotify account is not configured for a user'),
     ...inputErrors,
     ...messageAuthErrors,
   },
@@ -91,7 +90,7 @@ const patch = createRoute({
   method: 'patch',
   path: '/v1/users/{userId}',
   tags: ['Users'],
-  summary: 'Configure the Google email and preferred pseudonym of an existing user',
+  summary: 'Configure the Spotify ID and preferred pseudonym of an existing user',
   security,
   request: {
     params,
@@ -100,7 +99,7 @@ const patch = createRoute({
       content: json(
         z
           .strictObject({
-            googleEmail: z.string().trim().toLowerCase().email().max(254).nullable().optional(),
+            spotifyId: z.string().trim().min(1).max(255).nullable().optional(),
             preferredPseudo: z.string().trim().min(1).max(256).nullable().optional(),
           })
           .refine((value) => Object.keys(value).length > 0, 'Provide at least one field.'),
@@ -113,13 +112,13 @@ const patch = createRoute({
       content: json(
         z.object({
           id: userIdSchema,
-          googleEmail: z.string().nullable(),
+          spotifyId: z.string().nullable(),
           preferredPseudo: z.string().nullable(),
         }),
       ),
     },
     404: error('User not found'),
-    409: error('Google email is already assigned to another user'),
+    409: error('Spotify ID is already assigned to another user'),
     ...inputErrors,
     ...messageAuthErrors,
   },
@@ -149,20 +148,16 @@ export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
   app.openapi(create, async (context) => {
     const profile = await userService(context.env.DB).create(context.req.valid('json'));
     if (!profile)
-      return context.json({ error: 'Google email is already assigned to another user.' }, 409);
+      return context.json({ error: 'Spotify ID is already assigned to another user.' }, 409);
     return context.json({ id: profile.id }, 201);
   });
 
   app.openapi(list, async (context) => context.json(await userService(context.env.DB).list(), 200));
 
-  app.openapi(googleAuth, async (context) => {
-    const { googleEmail, googleSubject, userId } = context.req.valid('json');
-    const profile = await userService(context.env.DB).authenticateGoogle(
-      googleEmail,
-      googleSubject,
-      userId,
-    );
-    if (!profile) return context.json({ error: 'Google account is not authorized.' }, 403);
+  app.openapi(spotifyAuth, async (context) => {
+    const { spotifyId, userId } = context.req.valid('json');
+    const profile = await userService(context.env.DB).authenticateSpotify(spotifyId, userId);
+    if (!profile) return context.json({ error: 'Spotify account is not authorized.' }, 403);
     return context.json(profile, 200);
   });
 
@@ -173,7 +168,7 @@ export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
     );
     if (result.status === 'missing') return context.json({ error: 'User not found.' }, 404);
     if (result.status === 'conflict')
-      return context.json({ error: 'Google email is already assigned to another user.' }, 409);
+      return context.json({ error: 'Spotify ID is already assigned to another user.' }, 409);
     return context.json(result.profile, 200);
   });
 

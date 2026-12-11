@@ -1,15 +1,15 @@
 import { createCookieSessionStorage } from 'react-router';
 
-import { type ApiBinding, authenticateGoogleUser } from './api.server';
+import { type ApiBinding, authenticateSpotifyUser } from './api.server';
 
-const callbackPath = '/auth/google/callback';
+const callbackPath = '/auth/spotify/callback';
 const sessionMaxAge = 8 * 60 * 60;
 const oauthMaxAge = 10 * 60;
 
 export interface AuthBindings {
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
-  GOOGLE_REDIRECT_URI?: string;
+  SPOTIFY_CLIENT_ID?: string;
+  SPOTIFY_CLIENT_SECRET?: string;
+  SPOTIFY_REDIRECT_URI?: string;
   SESSION_SECRET?: string;
   API_TOKEN?: string;
   REWIND_CHAT_ID?: string;
@@ -17,11 +17,11 @@ export interface AuthBindings {
 }
 
 export type User = {
-  googleSubject: string;
+  spotifyId: string;
   name: string;
-  email: string;
+  refreshToken: string;
   apiUserId: string;
-  emailAuthorized: true;
+  spotifyAuthorized: true;
 };
 type LoginState = { state: string; verifier: string; expiresAt: number };
 type UserSession = { user: User; expiresAt: number };
@@ -50,7 +50,7 @@ function oauthStorage(request: Request, secret: string) {
       httpOnly: true,
       secure,
       sameSite: 'lax',
-      path: '/auth/google',
+      path: '/auth/spotify',
       maxAge: oauthMaxAge,
     },
   });
@@ -61,19 +61,19 @@ function sessionSecret(env: AuthBindings) {
   return secret && secret.length >= 32 ? secret : undefined;
 }
 
-export function googleConfig(request: Request, env: AuthBindings = {}) {
-  const clientId = env.GOOGLE_CLIENT_ID;
-  const clientSecret = env.GOOGLE_CLIENT_SECRET;
+export function spotifyConfig(request: Request, env: AuthBindings = {}) {
+  const clientId = env.SPOTIFY_CLIENT_ID;
+  const clientSecret = env.SPOTIFY_CLIENT_SECRET;
   const secret = sessionSecret(env);
-  if (!clientId || !clientSecret || !env.GOOGLE_REDIRECT_URI || !secret) return undefined;
+  if (!clientId || !clientSecret || !env.SPOTIFY_REDIRECT_URI || !secret) return undefined;
 
   let redirect: URL;
   try {
-    redirect = new URL(env.GOOGLE_REDIRECT_URI);
+    redirect = new URL(env.SPOTIFY_REDIRECT_URI);
   } catch {
     return undefined;
   }
-  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(redirect.hostname);
+  const loopback = ['127.0.0.1', '[::1]'].includes(redirect.hostname);
   if (
     (redirect.protocol !== 'https:' && !(redirect.protocol === 'http:' && loopback)) ||
     redirect.origin !== new URL(request.url).origin ||
@@ -103,14 +103,13 @@ export async function getUser(
   if (
     typeof expiresAt === 'number' &&
     expiresAt > Date.now() &&
-    user?.emailAuthorized === true &&
-    user.email &&
+    user?.spotifyAuthorized === true &&
+    user.spotifyId &&
     user.apiUserId
   ) {
     try {
-      const profile = await authenticateGoogleUser(api, {
-        googleEmail: user.email,
-        googleSubject: user.googleSubject,
+      const profile = await authenticateSpotifyUser(api, {
+        spotifyId: user.spotifyId,
         token: env.API_TOKEN,
         userId: user.apiUserId,
       });
@@ -122,13 +121,13 @@ export async function getUser(
   }
 }
 
-export function isAdminUser(email: string | undefined, adminUsers: string | undefined) {
-  if (!email || !adminUsers) return false;
-  const normalizedEmail = email.trim().toLowerCase();
+export function isAdminUser(spotifyId: string | undefined, adminUsers: string | undefined) {
+  if (!spotifyId || !adminUsers) return false;
+  const normalizedId = spotifyId.trim();
   return adminUsers
     .split(',')
-    .map((user) => user.trim().toLowerCase())
-    .some((user) => user === normalizedEmail);
+    .map((user) => user.trim())
+    .some((user) => user === normalizedId);
 }
 
 export async function setUser(request: Request, secret: string, user: User) {

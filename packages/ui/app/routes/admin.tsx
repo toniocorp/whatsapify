@@ -8,8 +8,8 @@ import type {
   MetaFunction,
 } from 'react-router';
 
-import { Card } from '@/components/card';
 import { Brand } from '@/components/brand';
+import { Card } from '@/components/card';
 import { Particles } from '@/components/ui/particles';
 import {
   type ManagedChat,
@@ -39,7 +39,8 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   const headers = { 'Cache-Control': 'no-store' };
   const user = await getUser(request, context.auth, context.api);
   if (!user) return redirect('/', { headers });
-  if (!isAdminUser(user.email, context.auth.ADMIN_USERS)) return redirect('/rewind', { headers });
+  if (!isAdminUser(user.spotifyId, context.auth.ADMIN_USERS))
+    return redirect('/rewind', { headers });
 
   const [users, chats, connected] = await Promise.all([
     adminRequest<ManagedUser[]>(context.api, context.auth.API_TOKEN, '/v1/users')
@@ -69,7 +70,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
   if (request.method !== 'POST' || request.headers.get('Origin') !== new URL(request.url).origin)
     return reply('Request rejected.', false, 403);
   const user = await getUser(request, context.auth, context.api);
-  if (!user || !isAdminUser(user.email, context.auth.ADMIN_USERS))
+  if (!user || !isAdminUser(user.spotifyId, context.auth.ADMIN_USERS))
     return reply('Administrator access is required.', false, 403);
   const form = await request.formData();
   const field = (name: string) => String(form.get(name) ?? '').trim();
@@ -84,7 +85,7 @@ export async function action({ request, context }: ActionFunctionArgs) {
         intent === 'create' ? 'POST' : 'PATCH',
         {
           preferredPseudo: field('preferredPseudo') || null,
-          googleEmail: field('googleEmail') || null,
+          spotifyId: field('spotifyId') || null,
         },
       );
       return reply(intent === 'create' ? 'User created.' : 'User saved.', true);
@@ -131,9 +132,7 @@ export default function Admin() {
     <>
       <Particles />
       <header className="relative z-20 px-4 pt-4 sm:px-8 sm:pt-6">
-        <Card
-          className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6"
-        >
+        <Card className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6">
           <Brand />
           <GlassPopover>
             <GlassPopoverTrigger
@@ -200,11 +199,7 @@ export default function Admin() {
             ))}
           </div>
         </section>
-        <Card
-          as="section"
-          aria-labelledby="api-heading"
-          className="mt-10 max-w-2xl p-5 sm:p-6"
-        >
+        <Card as="section" aria-labelledby="api-heading" className="mt-10 max-w-2xl p-5 sm:p-6">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <span className="bg-muted text-primary grid size-10 shrink-0 place-items-center rounded-xl">
@@ -251,7 +246,7 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
   const [query, setQuery] = useState('');
   const create = useFetcher<typeof action>();
   const visible = users.filter((user) =>
-    [user.preferredPseudo, user.googleEmail, ...user.aliases]
+    [user.preferredPseudo, user.spotifyId, ...user.aliases]
       .join(' ')
       .toLowerCase()
       .includes(query.toLowerCase()),
@@ -263,12 +258,12 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
           Users
         </h2>
         <p className="text-muted-foreground text-sm">
-          {users.length} profiles · {users.filter((user) => user.googleEmail).length} with access
+          {users.length} profiles · {users.filter((user) => user.spotifyId).length} with access
         </p>
       </div>
       <p className="text-muted-foreground mt-2 text-sm">
-        Set a Google email to grant access. Clear it to revoke access. Link message profiles to
-        bring a person’s history together.
+        Set a Spotify ID to grant access. Clear it to revoke access. Link message profiles to bring
+        a person’s history together.
       </p>
       {error && (
         <p role="alert" className="mt-4">
@@ -284,11 +279,11 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
             <input className={inputStyle} name="preferredPseudo" required maxLength={256} />
           </label>
           <label className="text-sm">
-            Google email
+            Spotify ID
             <input
               className={inputStyle}
-              name="googleEmail"
-              type="email"
+              name="spotifyId"
+              type="text"
               maxLength={254}
               placeholder="Optional — grants access"
             />
@@ -312,7 +307,7 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
           className={inputStyle}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Name, email, or message alias"
+          placeholder="Name, Spotify ID, or message alias"
         />
       </label>
       <div className="mt-4 grid gap-4">
@@ -340,10 +335,10 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
     <Card as="article" className="p-5 sm:p-6">
       <div className="flex flex-wrap justify-between gap-2">
         <h3 className="font-semibold">
-          {user.preferredPseudo || user.aliases[0] || user.googleEmail || 'Unnamed user'}
+          {user.preferredPseudo || user.aliases[0] || user.spotifyId || 'Unnamed user'}
         </h3>
         <span className="text-muted-foreground text-xs">
-          {user.googleEmail ? 'Access granted' : 'No application access'} · {user.messageCount}{' '}
+          {user.spotifyId ? 'Access granted' : 'No application access'} · {user.messageCount}{' '}
           messages
         </span>
       </div>
@@ -361,12 +356,12 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
           />
         </label>
         <label className="text-sm">
-          Google email
+          Spotify ID
           <input
             className={inputStyle}
-            name="googleEmail"
-            type="email"
-            defaultValue={user.googleEmail ?? ''}
+            name="spotifyId"
+            type="text"
+            defaultValue={user.spotifyId ?? ''}
             maxLength={254}
             placeholder="No access until configured"
           />

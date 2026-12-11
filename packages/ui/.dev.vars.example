@@ -1,11 +1,12 @@
-# Google Cloud OAuth client type: Web application.
-GOOGLE_CLIENT_ID=
-GOOGLE_CLIENT_SECRET=
-GOOGLE_REDIRECT_URI=http://localhost:8788/auth/google/callback
+# Spotify Developer Dashboard: register this exact redirect URI.
+SPOTIFY_CLIENT_ID=
+SPOTIFY_CLIENT_SECRET=
+SPOTIFY_REDIRECT_URI=http://127.0.0.1:8788/auth/spotify/callback
 # Generate a session secret with: openssl rand -hex 32
 SESSION_SECRET=
 WHATSAPIFY_API_URL=http://127.0.0.1:8787
 API_TOKEN=
+# Comma-separated Spotify account IDs (must also be authorized in users).
 ADMIN_USERS=
 
 # Optional: scope the rewind to one registered chat ID.

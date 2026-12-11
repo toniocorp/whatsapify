@@ -1,13 +1,13 @@
 import { redirect } from 'react-router';
 import type { LoaderFunctionArgs } from 'react-router';
 
-import { authenticateGoogleUser } from '@/lib/api.server';
-import { googleConfig, readLogin, setUser } from '@/lib/auth.server';
-import { fetchGoogleUser } from '@/lib/google.server';
-import { GoogleSignInError } from '@/lib/google.server';
+import { authenticateSpotifyUser } from '@/lib/api.server';
+import { readLogin, setUser, spotifyConfig } from '@/lib/auth.server';
+import { fetchSpotifyUser } from '@/lib/spotify.server';
+import { SpotifySignInError, encryptToken } from '@/lib/spotify.server';
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const config = googleConfig(request, context.auth ?? {});
+  const config = spotifyConfig(request, context.auth ?? {});
   const headers = new Headers({ 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
   if (!config) return redirect('/?login=unavailable', { headers });
 
@@ -15,7 +15,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   headers.append('Set-Cookie', expiredCookie);
   const params = new URL(request.url).searchParams;
   if (!state || !verifier || params.get('state') !== state) {
-    console.warn('Google sign-in callback rejected: missing, expired or mismatched login state.');
+    console.warn('Spotify sign-in callback rejected: missing, expired or mismatched login state.');
     return redirect('/?login=expired', { headers });
   }
   if (params.get('error') === 'access_denied') return redirect('/?login=cancelled', { headers });
@@ -23,13 +23,11 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
   if (!code || params.has('error')) return redirect('/?login=failed', { headers });
 
   try {
-    const user = await fetchGoogleUser(config, code, verifier, (url, options) =>
+    const user = await fetchSpotifyUser(config, code, verifier, (url, options) =>
       fetch(url, options),
     );
-    if (!user.email) return redirect('/?login=unauthorized', { headers });
-    const profile = await authenticateGoogleUser(context.api, {
-      googleSubject: user.googleSubject,
-      googleEmail: user.email,
+    const profile = await authenticateSpotifyUser(context.api, {
+      spotifyId: user.spotifyId,
       token: context.auth?.API_TOKEN,
     });
     if (!profile) return redirect('/?login=unauthorized', { headers });
@@ -38,14 +36,14 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       await setUser(request, config.secret, {
         ...user,
         apiUserId: profile.id,
-        email: user.email,
-        emailAuthorized: true,
+        refreshToken: await encryptToken(user.refreshToken, config.secret),
+        spotifyAuthorized: true,
       }),
     );
     return redirect('/rewind', { headers });
   } catch (error) {
-    if (error instanceof GoogleSignInError) {
-      console.warn('Google sign-in request failed.', {
+    if (error instanceof SpotifySignInError) {
+      console.warn('Spotify sign-in request failed.', {
         stage: error.stage,
         status: error.status,
         providerCode: error.providerCode,
@@ -54,7 +52,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
         error.providerCode === 'invalid_client' || error.providerCode === 'unauthorized_client';
       return redirect(credentials ? '/?login=credentials' : '/?login=failed', { headers });
     }
-    console.warn('Google sign-in could not create the session.');
+    console.warn('Spotify sign-in could not create the session.');
     return redirect('/?login=failed', { headers });
   }
 }

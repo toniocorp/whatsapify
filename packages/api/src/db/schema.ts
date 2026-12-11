@@ -16,8 +16,7 @@ export const chats = sqliteTable('chats', {
 
 export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
-  googleSubject: text('google_subject').unique(),
-  googleEmail: text('google_email').unique(),
+  spotifyId: text('spotify_id').unique(),
   preferredPseudo: text('preferred_pseudo'),
 });
 

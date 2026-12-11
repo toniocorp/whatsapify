@@ -1,13 +1,4 @@
 import {
-  ArrowLeft,
-  ChevronDown,
-  ExternalLink,
-  LogOut,
-  Music2,
-  ShieldCheck,
-  Users,
-} from "lucide-react";
-import {
   type ColumnDef,
   type SortingState,
   flexRender,
@@ -15,19 +6,15 @@ import {
   getPaginationRowModel,
   getSortedRowModel,
   useReactTable,
-} from "@tanstack/react-table";
-import { type MouseEvent, useMemo, useState } from "react";
-import { Link, data, redirect, useLoaderData } from "react-router";
-import type {
-  HeadersFunction,
-  LoaderFunctionArgs,
-  MetaFunction,
-} from "react-router";
+} from '@tanstack/react-table';
+import { ArrowLeft, ChevronDown, LogOut, Music2, Play, ShieldCheck, Users } from 'lucide-react';
+import { type MouseEvent, useMemo, useState } from 'react';
+import { Link, data, redirect, useLoaderData } from 'react-router';
+import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 
-import { Card } from "@/components/card";
-import { Brand } from "@/components/brand";
-import { SpotifyPlaylistButton } from "@/components/spotify-playlist-button";
-import { GlassButton } from "@/components/liquid-glass/glass-button";
+import { Brand } from '@/components/brand';
+import { Card } from '@/components/card';
+import { GlassButton } from '@/components/liquid-glass/glass-button';
 import {
   GlassPopover,
   GlassPopoverClose,
@@ -35,21 +22,23 @@ import {
   GlassPopoverDescription,
   GlassPopoverTitle,
   GlassPopoverTrigger,
-} from "@/components/liquid-glass/glass-popover";
-import { Particles } from "@/components/ui/particles";
-import { getRewind } from "@/lib/api.server";
-import { getUser, isAdminUser } from "@/lib/auth.server";
+} from '@/components/liquid-glass/glass-popover';
+import { SpotifyPlayerProvider, useSpotifyPlayback } from '@/components/spotify-player';
+import { SpotifyPlaylistButton } from '@/components/spotify-playlist-button';
+import { Particles } from '@/components/ui/particles';
+import { getRewind } from '@/lib/api.server';
+import { getUser, isAdminUser } from '@/lib/auth.server';
 
-export const meta: MetaFunction = () => [{ title: "Dashboard · Whatsapify" }];
+export const meta: MetaFunction = () => [{ title: 'Dashboard · Whatsapify' }];
 export const headers: HeadersFunction = ({ loaderHeaders }) => loaderHeaders;
 
 export async function loader({ request, context }: LoaderFunctionArgs) {
-  const headers = { "Cache-Control": "no-store" };
+  const headers = { 'Cache-Control': 'no-store' };
   const user = await getUser(request, context.auth, context.api);
-  if (!user) return redirect("/", { headers });
+  if (!user) return redirect('/', { headers });
 
   const rewind = await getRewind(context.api, {
-    googleSubject: user.googleSubject,
+    spotifyId: user.spotifyId,
     year: new Date().getUTCFullYear(),
     token: context.auth.API_TOKEN,
     chatId: context.auth.REWIND_CHAT_ID,
@@ -60,7 +49,7 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     {
       rewind,
       name: user.name,
-      isAdmin: isAdminUser(user.email, context.auth.ADMIN_USERS),
+      isAdmin: isAdminUser(user.spotifyId, context.auth.ADMIN_USERS),
     },
     { headers },
   );
@@ -77,11 +66,9 @@ function Metric({
 }) {
   return (
     <Card className="p-5">
-      <p className="text-sm text-muted-foreground">{label}</p>
-      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">
-        {value}
-      </p>
-      {detail && <p className="mt-1 text-sm text-muted-foreground">{detail}</p>}
+      <p className="text-muted-foreground text-sm">{label}</p>
+      <p className="mt-2 text-3xl font-semibold tracking-tight tabular-nums">{value}</p>
+      {detail && <p className="text-muted-foreground mt-1 text-sm">{detail}</p>}
     </Card>
   );
 }
@@ -101,7 +88,7 @@ function RankingList({
           className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/15 px-4 py-3"
         >
           <span className="min-w-0 truncate text-sm">
-            <span className="mr-3 text-muted-foreground">{index + 1}.</span>
+            <span className="text-muted-foreground mr-3">{index + 1}.</span>
             {row.name}
           </span>
           <strong className="shrink-0 tabular-nums">
@@ -122,58 +109,62 @@ type TrackRow = {
   sharedAt: string;
 };
 
-const trackDateFormatter = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  timeZone: "UTC",
+const trackDateFormatter = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'UTC',
 });
 
 function TrackTable({ tracks }: { tracks: TrackRow[] }) {
-  const [sorting, setSorting] = useState<SortingState>([
-    { id: "sharedAt", desc: true },
-  ]);
+  const { play } = useSpotifyPlayback();
+  const [sorting, setSorting] = useState<SortingState>([{ id: 'sharedAt', desc: true }]);
   const columns = useMemo<ColumnDef<TrackRow>[]>(
     () => [
-      { accessorKey: "name", header: "Track name" },
       {
-        id: "artist",
-        accessorFn: (row) => row.artists.join(", "),
-        header: "Artist",
+        accessorKey: 'name',
+        header: 'Track name',
+        cell: ({ row }) => (
+          <button
+            type="button"
+            className="text-left hover:underline"
+            onClick={() => void play(row.original.spotifyUrl)}
+          >
+            {row.original.name}
+          </button>
+        ),
       },
-      { accessorKey: "sharedBy", header: "Shared by" },
       {
-        accessorKey: "sharedAt",
-        header: "Shared when",
-        cell: ({ getValue }) =>
-          trackDateFormatter.format(new Date(getValue<string>())),
+        id: 'artist',
+        accessorFn: (row) => row.artists.join(', '),
+        header: 'Artist',
+      },
+      { accessorKey: 'sharedBy', header: 'Shared by' },
+      {
+        accessorKey: 'sharedAt',
+        header: 'Shared when',
+        cell: ({ getValue }) => trackDateFormatter.format(new Date(getValue<string>())),
       },
       {
-        id: "spotify",
-        header: "Spotify",
+        id: 'spotify',
+        header: 'Spotify',
         enableSorting: false,
         cell: ({ row }) => (
           <GlassButton
-            asChild
             size="sm"
             material="tinted"
-            icon={<ExternalLink aria-hidden="true" />}
+            aria-label={`Play ${row.original.name}`}
+            onClick={() => void play(row.original.spotifyUrl)}
+            icon={<Play aria-hidden="true" />}
           >
-            <a
-              href={row.original.spotifyUrl}
-              target="_blank"
-              rel="noreferrer"
-              aria-label={`Open ${row.original.name} on Spotify`}
-            >
-              Open
-            </a>
+            Play
           </GlassButton>
         ),
       },
     ],
-    [],
+    [play],
   );
   const table = useReactTable({
     data: tracks,
@@ -190,7 +181,7 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
     <div className="mt-5">
       <div className="overflow-x-auto rounded-xl border border-white/10">
         <table className="w-full min-w-[760px] text-left text-sm">
-          <thead className="bg-white/[0.05] text-xs uppercase tracking-[0.12em] text-muted-foreground">
+          <thead className="text-muted-foreground bg-white/[0.05] text-xs tracking-[0.12em] uppercase">
             {table.getHeaderGroups().map((headerGroup) => (
               <tr key={headerGroup.id}>
                 {headerGroup.headers.map((header) => {
@@ -200,21 +191,18 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
                       {header.isPlaceholder ? null : (
                         <button
                           type="button"
-                          className="inline-flex items-center gap-2 text-left hover:text-foreground disabled:cursor-default"
+                          className="hover:text-foreground inline-flex items-center gap-2 text-left disabled:cursor-default"
                           onClick={header.column.getToggleSortingHandler()}
                           disabled={!header.column.getCanSort()}
                         >
-                          {flexRender(
-                            header.column.columnDef.header,
-                            header.getContext(),
-                          )}
-                          {sorted === "asc"
-                            ? "↑"
-                            : sorted === "desc"
-                              ? "↓"
+                          {flexRender(header.column.columnDef.header, header.getContext())}
+                          {sorted === 'asc'
+                            ? '↑'
+                            : sorted === 'desc'
+                              ? '↓'
                               : header.column.getCanSort()
-                                ? "↕"
-                                : ""}
+                                ? '↕'
+                                : ''}
                         </button>
                       )}
                     </th>
@@ -237,7 +225,7 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
               <tr>
                 <td
                   colSpan={columns.length}
-                  className="px-4 py-10 text-center text-muted-foreground"
+                  className="text-muted-foreground px-4 py-10 text-center"
                 >
                   No tracks found.
                 </td>
@@ -246,10 +234,10 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
           </tbody>
         </table>
       </div>
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-muted-foreground">
+      <div className="text-muted-foreground mt-4 flex flex-wrap items-center justify-between gap-3 text-sm">
         <span>
           {tracks.length === 0
-            ? "0 tracks"
+            ? '0 tracks'
             : `${table.getState().pagination.pageIndex * 50 + 1}–${Math.min((table.getState().pagination.pageIndex + 1) * 50, tracks.length)} of ${tracks.length} tracks`}
         </span>
         <div className="flex items-center gap-2">
@@ -262,8 +250,7 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
             Previous
           </GlassButton>
           <span className="min-w-20 text-center tabular-nums">
-            Page {table.getState().pagination.pageIndex + 1} of{" "}
-            {table.getPageCount() || 1}
+            Page {table.getState().pagination.pageIndex + 1} of {table.getPageCount() || 1}
           </span>
           <GlassButton
             size="sm"
@@ -280,6 +267,15 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
 }
 
 export default function Dashboard() {
+  return (
+    <SpotifyPlayerProvider>
+      <DashboardContent />
+    </SpotifyPlayerProvider>
+  );
+}
+
+function DashboardContent() {
+  const { play } = useSpotifyPlayback();
   const { rewind, name, isAdmin } = useLoaderData<typeof loader>();
 
   if (!rewind) {
@@ -287,19 +283,15 @@ export default function Dashboard() {
       <main className="grid min-h-screen place-items-center px-6 text-center">
         <div>
           <h1 className="text-2xl font-semibold">Dashboard unavailable</h1>
-          <p className="mt-2 text-muted-foreground">
-            We couldn’t load your rewind statistics.
-          </p>
+          <p className="text-muted-foreground mt-2">We couldn’t load your rewind statistics.</p>
         </div>
       </main>
     );
   }
 
-  const postingTotal =
-    rewind.posting.earlyBird + rewind.posting.noon + rewind.posting.lateOwl;
+  const postingTotal = rewind.posting.earlyBird + rewind.posting.noon + rewind.posting.lateOwl;
   const latestTrack = rewind.allTracks.reduce<TrackRow | undefined>(
-    (latest, track) =>
-      !latest || track.sharedAt > latest.sharedAt ? track : latest,
+    (latest, track) => (!latest || track.sharedAt > latest.sharedAt ? track : latest),
     undefined,
   );
   const recentTracks = [...rewind.allTracks]
@@ -310,8 +302,7 @@ export default function Dashboard() {
     <>
       <Particles />
       <header className="relative z-20 px-4 pt-4 sm:px-8 sm:pt-6">
-        <Card className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6"
-        >
+        <Card className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 rounded-full px-3 pl-5 sm:px-4 sm:pl-6">
           <Brand />
           <div className="flex items-center gap-2">
             <Link
@@ -323,21 +314,14 @@ export default function Dashboard() {
             <GlassPopover>
               <GlassPopoverTrigger
                 aria-label={`Account menu for ${name}`}
-                className="border-transparent bg-transparent px-4 text-sm text-foreground hover:bg-white/10"
+                className="text-foreground border-transparent bg-transparent px-4 text-sm hover:bg-white/10"
               >
                 <span className="max-w-32 truncate">{name}</span>
                 <ChevronDown className="size-4 opacity-70" aria-hidden="true" />
               </GlassPopoverTrigger>
-              <GlassPopoverContent
-                over="edge"
-                side="bottom"
-                align="end"
-                className="w-64"
-              >
+              <GlassPopoverContent over="edge" side="bottom" align="end" className="w-64">
                 <GlassPopoverTitle>Account menu</GlassPopoverTitle>
-                <GlassPopoverDescription>
-                  Manage your Whatsapify workspace.
-                </GlassPopoverDescription>
+                <GlassPopoverDescription>Manage your Whatsapify workspace.</GlassPopoverDescription>
                 {isAdmin && (
                   <Link
                     to="/admin"
@@ -346,11 +330,7 @@ export default function Dashboard() {
                     <ShieldCheck aria-hidden="true" className="size-4" /> Admin
                   </Link>
                 )}
-                <form
-                  action="/logout"
-                  method="post"
-                  className="flex justify-end"
-                >
+                <form action="/logout" method="post" className="flex justify-end">
                   <GlassPopoverClose
                     type="button"
                     variant="solid"
@@ -367,36 +347,43 @@ export default function Dashboard() {
         </Card>
       </header>
 
-      <main className="relative z-10 mx-auto max-w-6xl px-5 pb-16 pt-12 sm:px-8 sm:pt-16">
+      <main className="relative z-10 mx-auto max-w-6xl px-5 pt-12 pb-40 sm:px-8 sm:pt-16">
         <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
           <div>
-            <p className="text-sm font-bold tracking-[0.2em] uppercase text-primary">
+            <p className="text-primary text-sm font-bold tracking-[0.2em] uppercase">
               All-time chat stats
             </p>
             <h1 className="mt-2 text-4xl font-semibold tracking-tight sm:text-6xl">
               Global dashboard
             </h1>
-            <p className="mt-3 text-base text-muted-foreground">
+            <p className="text-muted-foreground mt-3 text-base">
               Everything you shared in {rewind.chatName}.
             </p>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Updated on{" "}
-              {latestTrack
-                ? trackDateFormatter.format(new Date(latestTrack.sharedAt))
-                : "—"}
+            <p className="text-muted-foreground mt-2 text-sm">
+              Updated on{' '}
+              {latestTrack ? trackDateFormatter.format(new Date(latestTrack.sharedAt)) : '—'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3">
             <SpotifyPlaylistButton />
             <Link
               to="/rewind"
-              className="inline-flex w-fit items-center gap-2 rounded-full bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground sm:hidden"
+              className="bg-primary text-primary-foreground inline-flex w-fit items-center gap-2 rounded-full px-5 py-3 text-sm font-semibold sm:hidden"
             >
               <ArrowLeft className="size-4" aria-hidden="true" /> Back to rewind
             </Link>
           </div>
         </div>
 
+        <iframe
+          title="Whatsapify Spotify playlist"
+          src="https://open.spotify.com/embed/playlist/3JOiQD0xGqncwpyv6BN8mj?utm_source=generator&theme=0"
+          width="100%"
+          height="152"
+          loading="lazy"
+          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+          className="mt-8 rounded-xl border-0"
+        />
         <section className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Metric
             label="Tracks shared in chat"
@@ -405,7 +392,7 @@ export default function Dashboard() {
           />
           <Metric
             label="Contributor rank"
-            value={rewind.rank.position || "—"}
+            value={rewind.rank.position || '—'}
             detail={`of ${rewind.rank.totalPosters} contributors`}
           />
           <Metric
@@ -423,7 +410,7 @@ export default function Dashboard() {
         <div className="mt-8 grid gap-6 lg:grid-cols-2">
           <Card className="p-6">
             <div className="flex items-center gap-3">
-              <Users className="size-5 text-primary" aria-hidden="true" />
+              <Users className="text-primary size-5" aria-hidden="true" />
               <h2 className="text-xl font-semibold">Contributor leaderboard</h2>
             </div>
             <RankingList
@@ -436,29 +423,29 @@ export default function Dashboard() {
           </Card>
           <Card className="p-6">
             <div className="flex items-center gap-3">
-              <Music2 className="size-5 text-primary" aria-hidden="true" />
+              <Music2 className="text-primary size-5" aria-hidden="true" />
               <h2 className="text-xl font-semibold">Posting rhythm</h2>
             </div>
             <div className="mt-6 grid gap-4">
               {[
-                ["Early birds", rewind.posting.earlyBird, "6am–10am"],
-                ["Noon posters", rewind.posting.noon, "10am–6pm"],
-                ["Late owls", rewind.posting.lateOwl, "6pm–6am"],
+                ['Early birds', rewind.posting.earlyBird, '6am–10am'],
+                ['Noon posters', rewind.posting.noon, '10am–6pm'],
+                ['Late owls', rewind.posting.lateOwl, '6pm–6am'],
               ].map(([label, count, hours]) => (
                 <div key={label as string}>
                   <div className="flex justify-between text-sm">
                     <span>{label}</span>
                     <strong>{count}</strong>
                   </div>
-                  <div className="mt-2 h-2 overflow-hidden rounded-full bg-muted">
+                  <div className="bg-muted mt-2 h-2 overflow-hidden rounded-full">
                     <div
-                      className="h-full rounded-full bg-primary"
+                      className="bg-primary h-full rounded-full"
                       style={{
                         width: `${postingTotal ? (Number(count) / postingTotal) * 100 : 0}%`,
                       }}
                     />
                   </div>
-                  <p className="mt-1 text-xs text-muted-foreground">{hours}</p>
+                  <p className="text-muted-foreground mt-1 text-xs">{hours}</p>
                 </div>
               ))}
             </div>
@@ -489,66 +476,59 @@ export default function Dashboard() {
                 className="overflow-hidden rounded-2xl border border-white/10 bg-black/15"
               >
                 {track.imageUrl ? (
-                  <img
-                    src={track.imageUrl}
-                    alt=""
-                    className="aspect-square w-full object-cover"
-                  />
+                  <img src={track.imageUrl} alt="" className="aspect-square w-full object-cover" />
                 ) : (
-                  <div className="grid aspect-square w-full place-items-center bg-white/[0.08] text-6xl text-primary">
+                  <div className="text-primary grid aspect-square w-full place-items-center bg-white/[0.08] text-6xl">
                     ♪
                   </div>
                 )}
                 <div className="p-4">
-                  <strong className="block truncate">{track.name}</strong>
-                  <span className="mt-1 block truncate text-sm text-muted-foreground">
-                    {track.artists.join(", ")}
+                  <button
+                    type="button"
+                    onClick={() => void play(track.spotifyUrl)}
+                    className="block max-w-full truncate text-left font-semibold hover:underline"
+                  >
+                    {track.name}
+                  </button>
+                  <span className="text-muted-foreground mt-1 block truncate text-sm">
+                    {track.artists.join(', ')}
                   </span>
-                  <span className="mt-3 block truncate text-xs text-muted-foreground">
+                  <span className="text-muted-foreground mt-3 block truncate text-xs">
                     Shared by {track.sharedBy}
                   </span>
                   <div className="mt-4 flex items-center justify-between gap-3">
                     <time
-                      className="truncate text-xs text-muted-foreground"
+                      className="text-muted-foreground truncate text-xs"
                       dateTime={track.sharedAt}
                     >
                       {trackDateFormatter.format(new Date(track.sharedAt))}
                     </time>
                     <GlassButton
-                      asChild
                       size="sm"
                       material="tinted"
-                      icon={<ExternalLink aria-hidden="true" />}
+                      aria-label={`Play ${track.name}`}
+                      onClick={() => void play(track.spotifyUrl)}
+                      icon={<Play aria-hidden="true" />}
                     >
-                      <a
-                        href={track.spotifyUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        aria-label={`Open ${track.name} on Spotify`}
-                      >
-                        Open
-                      </a>
+                      Play
                     </GlassButton>
                   </div>
                 </div>
               </article>
             ))}
             {recentTracks.length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">
-                No tracks found.
-              </p>
+              <p className="text-muted-foreground py-6 text-center text-sm">No tracks found.</p>
             )}
           </div>
         </Card>
 
         <Card className="mt-6 p-6">
           <h2 className="text-xl font-semibold">All shared tracks</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
+          <p className="text-muted-foreground mt-1 text-sm">
             Every Spotify track shared in this chat, across all years.
           </p>
           <TrackTable tracks={rewind.allTracks} />
         </Card>
-
       </main>
     </>
   );
