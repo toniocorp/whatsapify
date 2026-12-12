@@ -113,9 +113,12 @@ export function useSpotifyPlayback() {
 export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const player = useRef<Player | null>(null);
   const device = useRef<string | null>(null);
+  const activeDevice = useRef<string | null>(null);
   const selection = useRef<AbortController | null>(null);
   const [selectedUri, setSelectedUri] = useState<string>();
   const tokenRequest = useRef<Promise<string> | null>(null);
+  const [connection, setConnection] = useState(0);
+  const pending = useRef<string | null>(null);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<PlaybackState | null>(null);
   const [error, setError] = useState('');
@@ -141,12 +144,18 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let disposed = false;
     let instance: Player | undefined;
+    const timeout = window.setTimeout(() => {
+      if (disposed || device.current) return;
+      pending.current = null;
+      setBusy(false);
+      setError('Spotify did not connect. Select a track to try again.');
+    }, 15000);
     loadSdk()
       .then(async () => {
         if (disposed || !window.Spotify) return;
         instance = new window.Spotify.Player({
           name: 'Whatsapify',
-          volume: 0.5,
+          volume: volumeLevel.current,
           getOAuthToken: (callback) => {
             void token()
               .then(callback)
@@ -158,19 +167,24 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         player.current = instance;
         instance.addListener('ready', ({ device_id }: { device_id: string }) => {
           if (disposed) return;
+          window.clearTimeout(timeout);
+          activeDevice.current = null;
           device.current = device_id;
           setReady(true);
           setError('');
         });
-        instance.addListener('not_ready', () => {
-          if (disposed) return;
+        instance.addListener('not_ready', ({ device_id }) => {
+          if (disposed || device.current !== device_id) return;
+          setState(null);
           selection.current?.abort();
           setBusy(false);
           device.current = null;
           setReady(false);
         });
         instance.addListener('player_state_changed', (value: PlaybackState | null) => {
-          if (!disposed) setState(value);
+          if (disposed) return;
+          if (!value) activeDevice.current = null;
+          setState(value);
         });
         for (const event of [
           'initialization_error',
@@ -194,12 +208,13 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       disposed = true;
+      window.clearTimeout(timeout);
       selection.current?.abort();
       instance?.disconnect();
       player.current = null;
       device.current = null;
     };
-  }, [token]);
+  }, [token, connection]);
 
   const metadata = useCallback(
     async <T,>(path: string, signal: AbortSignal): Promise<T> => {
@@ -214,25 +229,39 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     [token],
   );
 
+  const reconnect = useCallback((uri: string) => {
+    pending.current = uri;
+    device.current = null;
+    setReady(false);
+    setState(null);
+    setError('');
+    setConnection((current) => current + 1);
+  }, []);
+
   const play = useCallback(
-    async (value: string, signal?: AbortSignal) => {
+    async (value: string, signal?: AbortSignal, retried = false) => {
       const uri = spotifyUri(value);
       if (!uri) {
         setError('This track is not available on Spotify.');
         return;
       }
+      setSelectedUri(uri);
       if (!player.current || !device.current) {
-        setError('Spotify is not ready yet. Wait for the player to connect.');
+        if (pending.current) pending.current = uri;
+        else reconnect(uri);
         return;
       }
+      pending.current = null;
       selection.current?.abort();
       const controller = new AbortController();
       selection.current = controller;
       const requestSignal = signal
         ? AbortSignal.any([signal, controller.signal])
         : controller.signal;
-      const deviceId = device.current;
-      setSelectedUri(uri);
+      const browserDevice = () => {
+        if (!device.current) throw new Error('Spotify disconnected. Try playing again.');
+        return device.current;
+      };
       setBusy(true);
       setError('');
       try {
@@ -250,21 +279,39 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         };
         const start = () =>
           send(
-            '/play?device_id=' + encodeURIComponent(deviceId),
+            '/play?device_id=' + encodeURIComponent(browserDevice()),
             uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri },
           );
-        let response = await start();
+        const transfer = async () => {
+          const id = browserDevice();
+          const result = await send('', { device_ids: [id], play: false });
+          if (!result.ok) return result;
+          await new Promise((resolve) => window.setTimeout(resolve, 400));
+          return start();
+        };
+        // Claim this browser on first play and after Connect moves playback away.
+        // Never omit device_id, which would target the account's active device.
+        const needsTransfer = activeDevice.current !== browserDevice();
+        const begin = needsTransfer ? transfer : start;
+        if (retried) await new Promise((resolve) => window.setTimeout(resolve, 600));
+        let response = await begin();
         if (response.status === 401) {
           accessToken = await token();
+          response = await begin();
+        }
+        if (response.status === 404 && !needsTransfer) response = await transfer();
+        if (response.status === 404 && needsTransfer) {
+          // A newly registered browser may still be propagating to Connect.
+          await new Promise((resolve) => window.setTimeout(resolve, 650));
           response = await start();
         }
-        // The SDK can be ready before Spotify Connect recognizes the browser as active.
-        if (response.status === 404) {
-          response = await send('', { device_ids: [deviceId], play: false });
-          if (response.ok) {
-            await new Promise((resolve) => window.setTimeout(resolve, 400));
-            response = await start();
-          }
+        requestSignal.throwIfAborted();
+        if (response.ok) activeDevice.current = device.current;
+        // Transfer also returns 404 for an expired device. Rebuild the SDK once
+        // and resume on its next ready event, never on a cached device ID.
+        if (response.status === 404 && !retried) {
+          reconnect(uri);
+          return;
         }
         if (!response.ok) {
           const details = await response.json<{ error?: { message?: string } }>().catch(() => null);
@@ -292,17 +339,22 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         if (selection.current === controller) setBusy(false);
       }
     },
-    [token],
+    [token, reconnect],
   );
   useEffect(() => {
     const instance = player.current;
-    if (!ready || !instance || cue === undefined) return;
-    if (cue) {
+    if (!ready || !instance) return;
+    const queued = pending.current;
+    pending.current = null;
+    // A Rewind stage may have changed while the SDK was reconnecting.
+    const next = cue === undefined ? queued : cue;
+    if (next) {
       const controller = new AbortController();
-      void play(cue, controller.signal);
+      void play(next, controller.signal, queued === spotifyUri(next));
       return () => controller.abort();
     }
 
+    if (cue === undefined) return;
     setBusy(false);
     setSelectedUri(undefined);
     setError('');
