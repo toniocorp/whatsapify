@@ -87,11 +87,11 @@ function PlaybackTimeline({
     setPreview(null);
   };
   return (
-    <div className="mt-1 flex items-center gap-3 text-xs text-white/70 tabular-nums">
+    <div className="mt-1 grid w-full grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-3 text-xs whitespace-nowrap text-white/70 tabular-nums">
       <span>{formatTime(current)}</span>
       <div
         inert={locked}
-        className="min-w-0 flex-1 inert:opacity-50 [&>[data-theme]>div:first-child]:sr-only"
+        className="w-full min-w-0 inert:opacity-50 [&>[data-theme]]:max-w-none [&>[data-theme]>div:first-child]:sr-only"
         onPointerDownCapture={(event) => {
           if (locked || event.button !== 0 || drag.current) return;
           drag.current = { pointerId: event.pointerId };
@@ -126,7 +126,7 @@ function PlaybackTimeline({
           }}
         />
       </div>
-      <span>{formatTime(duration)}</span>
+      <span className="text-right">{formatTime(duration)}</span>
     </div>
   );
 }
@@ -597,22 +597,21 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
           </GlassButton>
           <div className="hidden items-center gap-2 sm:flex">
             <Volume2 aria-hidden="true" className="size-4" />
-            <div className="w-28 [&>[data-theme]>div:first-child]:sr-only">
-              <RangeSlider
-                label="Volume"
-                theme="dark"
-                size="sm"
-                color="#1ed760"
-                showValue={false}
-                value={Math.round(volume * 100)}
-                onChange={(percent) => {
-                  const value = percent / 100;
-                  volumeLevel.current = value;
-                  setVolume(value);
-                  void control(() => player.current?.setVolume(value * gain.current));
-                }}
-              />
-            </div>
+            <input
+              aria-label="Volume"
+              type="range"
+              min="0"
+              max="1"
+              step="0.01"
+              value={volume}
+              className="w-16 cursor-pointer accent-green-500"
+              onChange={(event) => {
+                const value = event.currentTarget.valueAsNumber;
+                volumeLevel.current = value;
+                setVolume(value);
+                void control(() => player.current?.setVolume(value * gain.current));
+              }}
+            />
           </div>
         </div>
         {state && state.duration > 0 && (

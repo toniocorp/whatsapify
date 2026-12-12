@@ -1,8 +1,9 @@
-import { PlaylistVignette } from '@/components/rewind/music';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
 
+import { GlassActionButton } from '@/components/liquid-glass';
 import { Panel } from '@/components/panel';
 import { fade } from '@/components/panel-transitions';
+import { PlaylistVignette } from '@/components/rewind/music';
 import type { RewindRouteContext } from '@/components/rewind/rewind-route-context';
 import { Starfield } from '@/components/ui/starfield';
 
@@ -45,6 +46,14 @@ export default function IntroRoute() {
         <p className="mt-6 text-xs font-bold tracking-[0.22em] uppercase opacity-[0.82]">
           {rewind.year} WhatsApp channel rewind
         </p>
+        <GlassActionButton
+          material="tinted"
+          className="bg-primary text-primary-foreground mt-6"
+          pendingLabel="Opening dashboard…"
+          onAction={() => navigate('/dashboard', { viewTransition: true })}
+        >
+          Go to dashboard
+        </GlassActionButton>
       </Panel.Stage>
     </Panel>
   );
