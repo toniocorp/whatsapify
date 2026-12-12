@@ -113,6 +113,8 @@ export function useSpotifyPlayback() {
 export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const player = useRef<Player | null>(null);
   const device = useRef<string | null>(null);
+  const selection = useRef<AbortController | null>(null);
+  const [selectedUri, setSelectedUri] = useState<string>();
   const tokenRequest = useRef<Promise<string> | null>(null);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<PlaybackState | null>(null);
@@ -161,6 +163,9 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
           setError('');
         });
         instance.addListener('not_ready', () => {
+          if (disposed) return;
+          selection.current?.abort();
+          setBusy(false);
           device.current = null;
           setReady(false);
         });
@@ -189,6 +194,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       });
     return () => {
       disposed = true;
+      selection.current?.abort();
       instance?.disconnect();
       player.current = null;
       device.current = null;
@@ -219,34 +225,71 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         setError('Spotify is not ready yet. Wait for the player to connect.');
         return;
       }
+      selection.current?.abort();
+      const controller = new AbortController();
+      selection.current = controller;
+      const requestSignal = signal
+        ? AbortSignal.any([signal, controller.signal])
+        : controller.signal;
+      const deviceId = device.current;
+      setSelectedUri(uri);
       setBusy(true);
       setError('');
       try {
         if (!signal) await player.current.activateElement();
-        if (signal?.aborted) return;
-        const accessToken = await token();
-        if (signal?.aborted || !device.current) return;
-        const response = await fetch(
-          `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(device.current)}`,
-          {
+        requestSignal.throwIfAborted();
+        let accessToken = await token();
+        const send = async (path: string, body: object) => {
+          requestSignal.throwIfAborted();
+          return fetch('https://api.spotify.com/v1/me/player' + path, {
             method: 'PUT',
-            signal,
-            headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
-            body: JSON.stringify(
-              uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri },
-            ),
-          },
-        );
-        if (!response.ok)
-          throw new Error(
-            response.status === 403
-              ? 'Spotify Premium is required, or this track cannot be played.'
-              : 'Spotify could not play this selection. Please try again.',
+            signal: requestSignal,
+            headers: { Authorization: 'Bearer ' + accessToken, 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          });
+        };
+        const start = () =>
+          send(
+            '/play?device_id=' + encodeURIComponent(deviceId),
+            uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri },
           );
+        let response = await start();
+        if (response.status === 401) {
+          accessToken = await token();
+          response = await start();
+        }
+        // The SDK can be ready before Spotify Connect recognizes the browser as active.
+        if (response.status === 404) {
+          response = await send('', { device_ids: [deviceId], play: false });
+          if (response.ok) {
+            await new Promise((resolve) => window.setTimeout(resolve, 400));
+            response = await start();
+          }
+        }
+        if (!response.ok) {
+          const details = await response.json<{ error?: { message?: string } }>().catch(() => null);
+          const message = details?.error?.message;
+          if (response.status === 401)
+            throw new Error('Spotify authorization expired. Sign in again.');
+          if (response.status === 429) {
+            const seconds = Number(response.headers.get('Retry-After'));
+            throw new Error(
+              seconds > 0
+                ? `Spotify is busy. Try again in ${seconds} seconds.`
+                : 'Spotify is busy. Try again shortly.',
+            );
+          }
+          throw new Error(
+            typeof message === 'string' && message
+              ? `Spotify (${response.status}): ${message}`
+              : `Spotify could not play this selection (HTTP ${response.status}).`,
+          );
+        }
       } catch (error) {
-        if (!signal?.aborted) setError(error instanceof Error ? error.message : 'Playback failed.');
+        if (!requestSignal.aborted)
+          setError(error instanceof Error ? error.message : 'Playback failed.');
       } finally {
-        if (!signal?.aborted) setBusy(false);
+        if (selection.current === controller) setBusy(false);
       }
     },
     [token],
@@ -261,6 +304,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     }
 
     setBusy(false);
+    setSelectedUri(undefined);
     setError('');
     let cancelled = false;
     let restored = false;
@@ -301,6 +345,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     }
   };
   const track = state?.track_window.current_track;
+  const retryUri = !track || (error && state?.paused) ? (selectedUri ?? cue) : undefined;
   return (
     <Context.Provider value={{ play, ready, setCue, metadata }}>
       {children}
@@ -339,11 +384,11 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
           </div>
           <GlassButton
             size="sm"
-            disabled={!ready || (!track && !cue) || busy}
+            disabled={!ready || (!track && !retryUri) || busy}
             aria-label={(state?.paused ?? true) ? 'Play' : 'Pause'}
             onClick={() =>
               void control(async () => {
-                if (cue && (!track || error)) return play(cue);
+                if (retryUri) return play(retryUri);
                 await player.current?.activateElement();
                 await player.current?.togglePlay();
               })

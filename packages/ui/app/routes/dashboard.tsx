@@ -375,15 +375,6 @@ function DashboardContent() {
           </div>
         </div>
 
-        <iframe
-          title="Whatsapify Spotify playlist"
-          src="https://open.spotify.com/embed/playlist/3JOiQD0xGqncwpyv6BN8mj?utm_source=generator&theme=0"
-          width="100%"
-          height="152"
-          loading="lazy"
-          allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-          className="mt-8 rounded-xl border-0"
-        />
         <section className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Metric
             label="Tracks shared in chat"
