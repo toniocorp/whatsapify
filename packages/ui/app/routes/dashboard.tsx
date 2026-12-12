@@ -81,17 +81,15 @@ function RankingList({
   value?: string;
 }) {
   return (
-    <div className="mt-5 grid gap-2">
+    <div className="mt-5 grid grid-cols-1 gap-2">
       {rows.map((row, index) => (
         <div
           key={`${row.name}-${index}`}
-          className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-black/15 px-4 py-3"
+          className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded-xl border border-white/10 bg-black/15 px-3 py-3 text-sm sm:gap-3 sm:px-4"
         >
-          <span className="min-w-0 truncate text-sm">
-            <span className="text-muted-foreground mr-3">{index + 1}.</span>
-            {row.name}
-          </span>
-          <strong className="shrink-0 tabular-nums">
+          <span className="text-muted-foreground">{index + 1}.</span>
+          <span className="min-w-0 wrap-anywhere sm:truncate">{row.name}</span>
+          <strong className="whitespace-nowrap tabular-nums sm:text-base">
             {value ? `${row.count} ${value}` : row.count}
           </strong>
         </div>
@@ -391,10 +389,10 @@ export default function Dashboard() {
           />
         </section>
 
-        <div className="mt-8 grid gap-6 lg:grid-cols-2">
-          <Card className="p-6">
+        <div className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <Card className="min-w-0 p-4 sm:p-6">
             <div className="flex items-center gap-3">
-              <Users className="text-primary size-5" aria-hidden="true" />
+              <Users className="text-primary size-5 shrink-0" aria-hidden="true" />
               <h2 className="text-xl font-semibold">Contributor leaderboard</h2>
             </div>
             <RankingList
@@ -436,7 +434,7 @@ export default function Dashboard() {
           </Card>
         </div>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
           <Card className="p-6">
             <h2 className="text-xl font-semibold">Your top artists</h2>
             <RankingList rows={rewind.userArtists} value="tracks" />
