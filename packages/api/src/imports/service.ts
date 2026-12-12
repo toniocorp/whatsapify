@@ -39,7 +39,7 @@ export async function ingestMessages(binding: D1Database, chatId: string, input:
       from json_each(${payload})`;
 
     const missingUsers = db.insert(users).select(sql`
-      select distinct src.candidate, null, null from (${source}) src
+      select distinct src.candidate, null, null, null, null from (${source}) src
       where not exists (select 1 from user_aliases where chat_id = ${chatId} and pseudo = src.pseudo)`);
     const aliases = db
       .insert(userAliases)

@@ -40,10 +40,14 @@ export async function adminRequest<T>(
   body?: unknown,
 ): Promise<T> {
   if (!token) throw new Error('The administration API is not configured.');
+  const multipart = body instanceof FormData;
   const response = await api.fetch('https://whatsapify-api.internal' + path, {
     method,
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(multipart ? {} : { 'Content-Type': 'application/json' }),
+    },
+    ...(body === undefined ? {} : { body: multipart ? body : JSON.stringify(body) }),
     signal: AbortSignal.timeout(60_000),
   });
   if (!response.ok) {

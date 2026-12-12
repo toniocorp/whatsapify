@@ -97,8 +97,14 @@ function spotifyUri(value: string) {
   return undefined;
 }
 
+export type PlaybackCue = string | { uri: string; positionMs: number; fadeInMs: number };
+
+function cueUri(cue: PlaybackCue) {
+  return spotifyUri(typeof cue === 'string' ? cue : cue.uri);
+}
+
 type PlaybackContext = {
-  setCue: (uri: string | null) => void;
+  setCue: (cue: PlaybackCue | null) => void;
   metadata: <T>(path: string, signal: AbortSignal) => Promise<T>;
   play: (uri: string) => Promise<void>;
   ready: boolean;
@@ -124,7 +130,9 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [volume, setVolume] = useState(0.5);
-  const [cue, setCue] = useState<string | null>();
+  const [cue, setCue] = useState<PlaybackCue | null>();
+  const playingUri = useRef<string | null>(null);
+  const gain = useRef(1);
   const volumeLevel = useRef(0.5);
   const token = useCallback(() => {
     // Ask the server each time: it rechecks the database access list before issuing a token.
@@ -183,6 +191,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         });
         instance.addListener('player_state_changed', (value: PlaybackState | null) => {
           if (disposed) return;
+          playingUri.current = value && !value.paused ? value.track_window.current_track.uri : null;
           if (!value) activeDevice.current = null;
           setState(value);
         });
@@ -239,8 +248,9 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const play = useCallback(
-    async (value: string, signal?: AbortSignal, retried = false) => {
-      const uri = spotifyUri(value);
+    async (value: PlaybackCue, signal?: AbortSignal, retried = false) => {
+      const uri = cueUri(value);
+      const options = typeof value === 'string' ? undefined : value;
       if (!uri) {
         setError('This track is not available on Spotify.');
         return;
@@ -253,6 +263,10 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       }
       pending.current = null;
       selection.current?.abort();
+      if (gain.current !== 1) {
+        gain.current = 1;
+        void player.current.setVolume(volumeLevel.current).catch(() => {});
+      }
       const controller = new AbortController();
       selection.current = controller;
       const requestSignal = signal
@@ -261,6 +275,11 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       const browserDevice = () => {
         if (!device.current) throw new Error('Spotify disconnected. Try playing again.');
         return device.current;
+      };
+      const instance = player.current;
+      const setGain = async (value: number) => {
+        gain.current = value;
+        await instance.setVolume(volumeLevel.current * value).catch(() => {});
       };
       setBusy(true);
       setError('');
@@ -277,11 +296,19 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
             body: JSON.stringify(body),
           });
         };
-        const start = () =>
-          send(
+        const start = async () => {
+          requestSignal.throwIfAborted();
+          if (options) {
+            playingUri.current = null;
+            await setGain(0);
+          }
+          return send(
             '/play?device_id=' + encodeURIComponent(browserDevice()),
-            uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri },
+            uri.startsWith('spotify:track:')
+              ? { uris: [uri], position_ms: options?.positionMs }
+              : { context_uri: uri },
           );
+        };
         const transfer = async () => {
           const id = browserDevice();
           const result = await send('', { device_ids: [id], play: false });
@@ -332,11 +359,29 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
               : `Spotify could not play this selection (HTTP ${response.status}).`,
           );
         }
+        if (options) {
+          setBusy(false);
+          // The Web API can acknowledge play before the SDK starts audio.
+          const deadline = performance.now() + 3000;
+          while (playingUri.current !== uri && performance.now() < deadline) {
+            requestSignal.throwIfAborted();
+            await new Promise((resolve) => window.setTimeout(resolve, 50));
+          }
+          const started = performance.now();
+          while (performance.now() - started < options.fadeInMs) {
+            requestSignal.throwIfAborted();
+            await setGain(Math.min(1, (performance.now() - started) / options.fadeInMs));
+            await new Promise((resolve) => window.setTimeout(resolve, 40));
+          }
+        }
       } catch (error) {
         if (!requestSignal.aborted)
           setError(error instanceof Error ? error.message : 'Playback failed.');
       } finally {
-        if (selection.current === controller) setBusy(false);
+        if (selection.current === controller) {
+          if (options && gain.current !== 1) void setGain(1);
+          setBusy(false);
+        }
       }
     },
     [token, reconnect],
@@ -350,7 +395,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     const next = cue === undefined ? queued : cue;
     if (next) {
       const controller = new AbortController();
-      void play(next, controller.signal, queued === spotifyUri(next));
+      void play(next, controller.signal, queued === cueUri(next));
       return () => controller.abort();
     }
 
@@ -397,7 +442,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     }
   };
   const track = state?.track_window.current_track;
-  const retryUri = !track || (error && state?.paused) ? (selectedUri ?? cue) : undefined;
+  const retryUri = !track || (error && state?.paused) ? (cue ?? selectedUri) : undefined;
   return (
     <Context.Provider value={{ play, ready, setCue, metadata }}>
       {children}
@@ -463,7 +508,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
                 const value = Number(event.target.value);
                 volumeLevel.current = value;
                 setVolume(value);
-                void control(() => player.current?.setVolume(value));
+                void control(() => player.current?.setVolume(value * gain.current));
               }}
             />
           </label>

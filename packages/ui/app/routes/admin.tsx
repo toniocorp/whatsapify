@@ -1,4 +1,13 @@
-import { ArrowLeft, ChevronDown, LogOut, Radio } from 'lucide-react';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ListMusic,
+  LogOut,
+  Music2,
+  Radio,
+  Upload,
+  Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, data, redirect, useFetcher, useLoaderData, useRevalidator } from 'react-router';
 import type {
@@ -53,25 +62,32 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
       .then((items) => ({ items, error: null as string | null }))
       .catch(() => ({
         items: [] as ManagedChat[],
-        error: 'Playlists could not be loaded. Refresh to try again.',
+        error: 'Chats could not be loaded. Refresh to try again.',
       })),
     checkApi(context.api),
   ]);
   return data({ name: user.name, connected, users, chats }, { headers });
 }
 
+type AdminResult = {
+  message: string;
+  ok: boolean;
+  playlist?: PlaylistStatus;
+  refreshCounts?: boolean;
+  next?: { intent: string; id: string; total: string } | null;
+};
+
 export async function action({ request, context }: ActionFunctionArgs) {
   const headers = { 'Cache-Control': 'no-store' };
   const reply = (message: string, ok: boolean, status = 200) =>
-    data<{ message: string; ok: boolean; playlist?: PlaylistStatus }>(
-      { message, ok },
-      { status, headers },
-    );
+    data<AdminResult>({ message, ok }, { status, headers });
   if (request.method !== 'POST' || request.headers.get('Origin') !== new URL(request.url).origin)
     return reply('Request rejected.', false, 403);
   const user = await getUser(request, context.auth, context.api);
   if (!user || !isAdminUser(user.spotifyId, context.auth.ADMIN_USERS))
     return reply('Administrator access is required.', false, 403);
+  if (Number(request.headers.get('Content-Length')) > 3 * 1024 * 1024)
+    return reply('Upload a text export up to 2 MiB.', false, 413);
   const form = await request.formData();
   const field = (name: string) => String(form.get(name) ?? '').trim();
   const intent = field('intent');
@@ -79,6 +95,57 @@ export async function action({ request, context }: ActionFunctionArgs) {
   const api = <T,>(path: string, method: string, body?: unknown) =>
     adminRequest<T>(context.api, context.auth.API_TOKEN, path, method, body);
   try {
+    if (intent === 'import') {
+      const file = form.get('file');
+      if (!(file instanceof File) || !file.size || !/\.txt$/i.test(file.name))
+        return reply(
+          'Choose a non-empty WhatsApp .txt export. Unzip the export first if needed.',
+          false,
+          400,
+        );
+      if (file.size > 2 * 1024 * 1024) return reply('File exceeds 2 MiB.', false, 413);
+      const upload = new FormData();
+      upload.set('file', file);
+      upload.set('chatId', field('id'));
+      upload.set('timeZone', field('timeZone'));
+      upload.set('dateOrder', field('dateOrder'));
+      const result = await api<{ inserted: number; duplicates: number }>(
+        '/v1/messages/import',
+        'POST',
+        upload,
+      );
+      return reply(
+        `${result.inserted} messages imported · ${result.duplicates} duplicates skipped.`,
+        true,
+      );
+    }
+    if (intent === 'tracks' || intent === 'artists') {
+      const path = intent === 'tracks' ? 'tracks/sync' : 'artists/genres/sync';
+      const result = await api<{ synced: number; remaining: number; failed: number | string[] }>(
+        '/v1/messages/' + path,
+        'POST',
+        { chatId: field('id'), limit: 25 },
+      );
+      const failed = Array.isArray(result.failed) ? result.failed.length : result.failed;
+      const total = (Number(field('total')) || 0) + result.synced;
+      const more = result.remaining > 0 && result.synced > 0 && !failed;
+      const label = total === 1 ? intent.slice(0, -1) : intent;
+      const message =
+        `${total} ${label} synced · ${result.remaining} remaining.` +
+        (failed
+          ? ` ${failed} failed. Retry later.`
+          : result.remaining && !more
+            ? ' Some items are unavailable. Retry later.'
+            : '');
+      return data<AdminResult>(
+        {
+          message,
+          ok: more || result.remaining === 0,
+          next: more ? { intent, id: field('id'), total: String(total) } : null,
+        },
+        { headers },
+      );
+    }
     if (intent === 'create' || intent === 'save-user') {
       await api(
         '/v1/users' + (intent === 'create' ? '' : '/' + id),
@@ -109,11 +176,18 @@ export async function action({ request, context }: ActionFunctionArgs) {
         '/v1/chats/' + id + '/playlist/sync',
         'POST',
       );
-      return reply(`Synchronized: ${result.added} added, ${result.reordered} reordered.`, true);
+      return data<AdminResult>(
+        {
+          ok: true,
+          message: `Playlist synced · ${result.added} added · ${result.reordered} reordered.`,
+          refreshCounts: true,
+        },
+        { headers },
+      );
     }
     if (intent === 'playlist-status') {
       const status = await api<PlaylistStatus>('/v1/chats/' + id + '/playlist', 'GET');
-      return data({ message: '', ok: true, playlist: status }, { headers });
+      return data<AdminResult>({ message: '', ok: true, playlist: status }, { headers });
     }
     return reply('Unknown action.', false, 400);
   } catch (error) {
@@ -176,14 +250,13 @@ export default function Admin() {
           People, application access, and Spotify playlists.
         </p>
 
-        <UserManagement users={users.items} error={users.error} />
         <section aria-labelledby="playlists-heading" className="mt-12">
           <h2 id="playlists-heading" className="text-2xl font-semibold">
-            Playlists
+            Chat updates
           </h2>
           <p className="text-muted-foreground mt-2 text-sm">
-            Connect a playlist to each chat. Automatic synchronization runs daily at 00:00 and 12:00
-            UTC.
+            Automatic sync is paused. Upload the export, then sync tracks, artists and the playlist
+            in order.
           </p>
           {chats.error && (
             <p role="alert" className="mt-4">
@@ -192,15 +265,16 @@ export default function Admin() {
           )}
           {!chats.error && !chats.items.length && (
             <p className="text-muted-foreground mt-4">
-              No chats yet. Import messages to get started.
+              Register a chat through the API before uploading an export.
             </p>
           )}
           <div className="mt-5 grid gap-4">
             {chats.items.map((chat) => (
-              <PlaylistCard key={chat.id + chat.spotifyPlaylistId} chat={chat} />
+              <ChatCard key={chat.id + chat.spotifyPlaylistId} chat={chat} />
             ))}
           </div>
         </section>
+        <UserManagement users={users.items} error={users.error} />
         <Card as="section" aria-labelledby="api-heading" className="mt-10 max-w-2xl p-5 sm:p-6">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
@@ -442,16 +516,26 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
     </Card>
   );
 }
-function PlaylistCard({ chat }: { chat: ManagedChat }) {
+function ChatCard({ chat }: { chat: ManagedChat }) {
   const update = useFetcher<typeof action>();
   const sync = useFetcher<typeof action>();
   const inspect = useFetcher<typeof action>();
+  const upload = useFetcher<typeof action>();
+  const next = sync.data?.next;
+  const syncSubmit = sync.submit;
+  const busy =
+    sync.state !== 'idle' || !!next || upload.state !== 'idle' || update.state !== 'idle';
+  const running = sync.formData?.get('intent') ?? next?.intent;
+  useEffect(() => {
+    if (next && sync.state === 'idle') void syncSubmit(next, { method: 'post' });
+  }, [next, sync.state, syncSubmit]);
   const status = inspect.data?.playlist;
   const { submit } = inspect;
+  const playlistResult = sync.data?.refreshCounts ? sync.data : undefined;
   useEffect(() => {
     if (chat.spotifyPlaylistId)
       submit({ intent: 'playlist-status', id: chat.id }, { method: 'post' });
-  }, [chat.id, chat.spotifyPlaylistId, sync.data, submit]);
+  }, [chat.id, chat.spotifyPlaylistId, playlistResult, upload.data, submit]);
   return (
     <Card as="article" className="p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -467,6 +551,77 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
           </a>
         )}
       </div>
+      <upload.Form method="post" encType="multipart/form-data" className="mt-5">
+        <input type="hidden" name="intent" value="import" />
+        <input type="hidden" name="id" value={chat.id} />
+        <div className="flex flex-wrap items-end gap-3">
+          <label className="min-w-0 flex-auto text-sm">
+            WhatsApp export (.txt, up to 2 MiB)
+            <input
+              type="file"
+              name="file"
+              required
+              accept=".txt,text/plain"
+              className={
+                inputStyle + ' file:text-primary file:mr-3 file:cursor-pointer file:font-semibold'
+              }
+            />
+          </label>
+          <GlassButton
+            type="submit"
+            className={buttonStyle}
+            disabled={busy}
+            icon={<Upload aria-hidden="true" />}
+          >
+            {upload.state !== 'idle' ? 'Importing…' : 'Upload chat export'}
+          </GlassButton>
+        </div>
+        <details className="mt-3 text-sm">
+          <summary className="text-muted-foreground cursor-pointer">Export settings</summary>
+          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+            <label>
+              Time zone
+              <input
+                className={inputStyle}
+                name="timeZone"
+                defaultValue="Europe/Brussels"
+                maxLength={100}
+              />
+            </label>
+            <label>
+              Date order
+              <select className={inputStyle} name="dateOrder" defaultValue="DMY">
+                <option value="DMY">Day / Month / Year</option>
+                <option value="MDY">Month / Day / Year</option>
+              </select>
+            </label>
+          </div>
+        </details>
+        <Feedback result={upload.data} />
+      </upload.Form>
+      <div className="border-border mt-5 flex flex-wrap gap-3 border-t pt-5">
+        {(
+          [
+            ['tracks', 'Sync tracks', Music2],
+            ['artists', 'Sync artists', Users],
+            ['sync', 'Sync playlist', ListMusic],
+          ] as const
+        ).map(([intent, label, Icon]) => (
+          <sync.Form method="post" key={intent}>
+            <input type="hidden" name="intent" value={intent} />
+            <input type="hidden" name="id" value={chat.id} />
+            <GlassButton
+              type="submit"
+              className={buttonStyle}
+              disabled={busy || (intent === 'sync' && !chat.spotifyPlaylistId)}
+              icon={<Icon aria-hidden="true" />}
+            >
+              {running === intent ? 'Syncing…' : label}
+            </GlassButton>
+          </sync.Form>
+        ))}
+      </div>
+      <Feedback result={sync.data} />
       <update.Form method="post" className="mt-4 flex flex-wrap items-end gap-3">
         <input type="hidden" name="intent" value="save-playlist" />
         <input type="hidden" name="id" value={chat.id} />
@@ -480,7 +635,7 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
             placeholder="22-character playlist ID"
           />
         </label>
-        <GlassButton type="submit" className={buttonStyle} disabled={update.state !== 'idle'}>
+        <GlassButton type="submit" className={buttonStyle} disabled={busy}>
           {update.state !== 'idle' ? 'Saving…' : 'Save playlist'}
         </GlassButton>
       </update.Form>
@@ -507,16 +662,9 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
                     : 'Load playlist status'}
               </GlassButton>
             </inspect.Form>
-            <sync.Form method="post">
-              <input type="hidden" name="intent" value="sync" />
-              <input type="hidden" name="id" value={chat.id} />
-              <GlassButton type="submit" className={buttonStyle} disabled={sync.state !== 'idle'}>
-                {sync.state !== 'idle' ? 'Synchronizing…' : 'Sync now'}
-              </GlassButton>
-            </sync.Form>
           </div>
           <Feedback result={inspect.data} />
-          <Feedback result={sync.data} />
+
           {status && (
             <>
               <dl className="mt-5 grid grid-cols-3 gap-3">

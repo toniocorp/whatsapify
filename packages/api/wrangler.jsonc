@@ -22,7 +22,8 @@
     },
   ],
   "triggers": {
-    "crons": ["*/15 * * * *","0 0,12 * * *"],
+    // Paused schedules: metadata "*/15 * * * *", playlists "0 0,12 * * *".
+    "crons": [],
   },
   "observability": {
     "logs": {

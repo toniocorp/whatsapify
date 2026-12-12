@@ -1,14 +1,18 @@
 import { Music2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
-import { useSpotifyPlayback } from '@/components/spotify-player';
+import { type PlaybackCue, useSpotifyPlayback } from '@/components/spotify-player';
 import { spotifyPlaylistUrl } from '@/components/spotify-playlist-button';
 
 export const introTrack = 'spotify:track:5UeOAUJxI7X12BMlbQ5Ds5';
-export const closingTrack = 'spotify:track:0WQMOSYZwhhiAvxudHE27E';
+export const closingTrack = {
+  uri: 'spotify:track:0WQMOSYZwhhiAvxudHE27E',
+  positionMs: 50_000,
+  fadeInMs: 2_000,
+};
 
 // Stages mount when revealed, including when a click advances past a timer.
-export function MusicCue({ track }: { track: string | null }) {
+export function MusicCue({ track }: { track: PlaybackCue | null }) {
   const { setCue } = useSpotifyPlayback();
   useEffect(() => {
     setCue(track);

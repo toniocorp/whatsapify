@@ -66,7 +66,7 @@ Open [Scalar](http://localhost:8787/docs) to browse and try the API routes. Expo
 
 The Worker uses local KV and D1 bindings during development. Replace the placeholder resource IDs in `packages/api/wrangler.jsonc` before deploying with `pnpm --filter @whatsapify/api deploy`. The current routes process uploads in memory, and the playlist route uses the caller's Spotify token for that request.
 
-For scheduled playlist synchronization, configure `SPOTIFY_REFRESH_TOKEN` on the API Worker. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` identify the Spotify application and are sufficient for metadata reads, but Client Credentials tokens cannot modify a user's playlist. The refresh token must come from a Spotify authorization using `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-public`, and `playlist-modify-private` scopes.
+For playlist synchronization, configure `SPOTIFY_REFRESH_TOKEN` on the API Worker. `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` identify the Spotify application and are sufficient for metadata reads, but Client Credentials tokens cannot modify a user's playlist. The refresh token must come from a Spotify authorization using `playlist-read-private`, `playlist-read-collaborative`, `playlist-modify-public`, and `playlist-modify-private` scopes.
 
 ### Stored messages
 
@@ -116,7 +116,7 @@ D1 can store one reaction per user per message. WhatsApp text exports currently 
 
 #### Chats and participants
 
-Register a chat with `POST /v1/chats`, sending its `name`, `whatsappId`, and optionally its `spotifyPlaylistId`. Use the returned internal `id` as `chatId` when creating a message or uploading an export. List chats with `GET /v1/chats`, and read or update a chat at `/v1/chats/{chatId}`. Configured playlists are synchronized at midnight and noon UTC.
+Register a chat with `POST /v1/chats`, sending its `name`, `whatsappId`, and optionally its `spotifyPlaylistId`. Use the returned internal `id` as `chatId` when creating a message or uploading an export. List chats with `GET /v1/chats`, and read or update a chat at `/v1/chats/{chatId}`. Scheduled jobs are paused. In Admin → Chat updates, choose the chat and upload its extracted `.txt` file. The defaults are Europe/Brussels and day-first dates. Run **Sync tracks**, **Sync artists**, then **Sync playlist**. Keep the page open while metadata batches run. Each button works independently.
 
 `GET /v1/chats/{chatId}/participants` lists users who have posted in that chat. D1 adds them as messages are inserted and retains their participation if they leave the group or their messages are deleted. The endpoint does not read the current WhatsApp roster.
 
