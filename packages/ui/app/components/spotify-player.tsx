@@ -10,8 +10,12 @@ import {
 } from 'react';
 
 import { GlassButton } from './liquid-glass';
+import { RangeSlider } from './liquid-glass/controls/RangeSlider';
 
 type PlaybackState = {
+  position: number;
+  duration: number;
+  disallows?: { seeking?: boolean };
   paused: boolean;
   track_window: {
     current_track: {
@@ -41,9 +45,92 @@ type Player = {
   disconnect(): void;
   activateElement(): Promise<void>;
   pause(): Promise<void>;
+  seek(positionMs: number): Promise<void>;
   togglePlay(): Promise<void>;
   setVolume(volume: number): Promise<void>;
 };
+function formatTime(ms: number) {
+  const seconds = Math.floor(ms / 1000);
+  return Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0');
+}
+
+function PlaybackTimeline({
+  state,
+  disabled,
+  onSeek,
+}: {
+  state: PlaybackState;
+  disabled: boolean;
+  onSeek: (position: number) => void;
+}) {
+  const [clock, setClock] = useState({ state, position: state.position });
+  const [preview, setPreview] = useState<number | null>(null);
+  const drag = useRef<{ pointerId: number; position?: number } | null>(null);
+  const locked = disabled || state.disallows?.seeking;
+  const { duration, paused } = state;
+
+  // SDK updates are intermittent. Advance locally between track and playback events.
+  useEffect(() => {
+    const start = performance.now();
+    if (paused) return;
+    const timer = window.setInterval(() => {
+      const position = Math.min(duration, state.position + performance.now() - start);
+      setClock({ state, position });
+      if (position === duration) window.clearInterval(timer);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [state, duration, paused]);
+
+  const current = preview ?? (clock.state === state ? clock.position : state.position);
+  const cancel = () => {
+    drag.current = null;
+    setPreview(null);
+  };
+  return (
+    <div className="mt-1 flex items-center gap-3 text-xs text-white/70 tabular-nums">
+      <span>{formatTime(current)}</span>
+      <div
+        inert={locked}
+        className="min-w-0 flex-1 inert:opacity-50 [&>[data-theme]>div:first-child]:sr-only"
+        onPointerDownCapture={(event) => {
+          if (locked || event.button !== 0 || drag.current) return;
+          drag.current = { pointerId: event.pointerId };
+          setPreview(current);
+        }}
+        onPointerUp={(event) => {
+          if (drag.current?.pointerId !== event.pointerId) return;
+          const { position } = drag.current;
+          cancel();
+          if (!locked && position !== undefined) onSeek(position);
+        }}
+        onPointerCancel={cancel}
+        onLostPointerCapture={cancel}
+      >
+        <RangeSlider
+          label="Playback position in seconds"
+          theme="dark"
+          size="sm"
+          color="#1ed760"
+          showValue={false}
+          min={0}
+          max={Math.ceil(duration / 1000)}
+          step={1}
+          value={Math.floor(current / 1000)}
+          onChange={(seconds) => {
+            if (locked) return;
+            const position = Math.min(duration, seconds * 1000);
+            if (drag.current) {
+              drag.current.position = position;
+              setPreview(position);
+            } else onSeek(position);
+          }}
+        />
+      </div>
+      <span>{formatTime(duration)}</span>
+    </div>
+  );
+}
+
 declare global {
   interface Window {
     Spotify?: {
@@ -508,26 +595,42 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
           >
             {(state?.paused ?? true) ? <Play className="size-4" /> : <Pause className="size-4" />}
           </GlassButton>
-          <label className="hidden items-center gap-2 sm:flex">
+          <div className="hidden items-center gap-2 sm:flex">
             <Volume2 aria-hidden="true" className="size-4" />
-            <span className="sr-only">Volume</span>
-            <input
-              aria-label="Volume"
-              type="range"
-              min="0"
-              max="1"
-              step="0.05"
-              value={volume}
-              className="w-16 accent-green-500"
-              onChange={(event) => {
-                const value = Number(event.target.value);
-                volumeLevel.current = value;
-                setVolume(value);
-                void control(() => player.current?.setVolume(value * gain.current));
-              }}
-            />
-          </label>
+            <div className="w-28 [&>[data-theme]>div:first-child]:sr-only">
+              <RangeSlider
+                label="Volume"
+                theme="dark"
+                size="sm"
+                color="#1ed760"
+                showValue={false}
+                value={Math.round(volume * 100)}
+                onChange={(percent) => {
+                  const value = percent / 100;
+                  volumeLevel.current = value;
+                  setVolume(value);
+                  void control(() => player.current?.setVolume(value * gain.current));
+                }}
+              />
+            </div>
+          </div>
         </div>
+        {state && state.duration > 0 && (
+          <PlaybackTimeline
+            key={state.track_window.current_track.uri}
+            state={state}
+            disabled={!ready || busy}
+            onSeek={(position) => {
+              const instance = player.current;
+              if (!instance) return;
+              void control(async () => {
+                await instance.seek(position);
+                // Keep a newer SDK update if it arrived before seek resolved.
+                setState((current) => (current === state ? { ...current, position } : current));
+              });
+            }}
+          />
+        )}
         {error && (
           <p role="alert" className="mt-2 text-xs text-amber-200">
             {error}
