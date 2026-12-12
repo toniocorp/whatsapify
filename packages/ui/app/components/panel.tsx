@@ -81,7 +81,7 @@ export function Panel({
   return (
     <main
       {...rest}
-      className={`relative isolate min-h-svh cursor-pointer overflow-x-hidden overflow-y-visible motion-reduce:animate-none ${className}`}
+      className={`relative isolate min-h-dvh cursor-pointer overflow-x-hidden overflow-y-visible motion-reduce:animate-none ${className}`}
       style={{
         ...style,
         animationName: `panel-${transition.name}-in`,
@@ -103,11 +103,11 @@ export function Panel({
         <Background />
       </div>
       <section
-        className="relative isolate flex min-h-svh w-full overflow-visible [--rewind-accent:#93df8c]"
+        className="relative isolate flex min-h-dvh w-full overflow-visible [--rewind-accent:#93df8c]"
         aria-label={id}
       >
         <div className="relative z-1 flex flex-1 flex-col justify-start px-[clamp(2rem,8vw,7rem)] pt-[clamp(6rem,22svh,14rem)] pb-[clamp(2rem,8vw,7rem)]">
-          <div className="relative z-1 pb-[clamp(4rem,10vh,8rem)]">
+          <div className="relative z-1 pb-[clamp(5rem,10vh,8rem)]">
             <div
               className="flex min-h-48 animate-[rewind-rise_0.7s_ease_both] flex-col justify-start motion-reduce:animate-none"
               aria-live="polite"

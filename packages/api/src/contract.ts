@@ -139,6 +139,8 @@ export const rewind = createRoute({
           year: z.number().int(),
           availableYears: z.array(z.number().int()),
           chatName: z.string(),
+          playlistId: spotifyId.nullable(),
+          userArtistTrackId: spotifyId.nullable(),
           user: z.object({
             name: z.string(),
             tracks: count,

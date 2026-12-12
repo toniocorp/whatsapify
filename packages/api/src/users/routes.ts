@@ -6,6 +6,16 @@ import { error, inputErrors, json, userIdSchema } from '../contract.js';
 import { messageAuthErrors, requireApiToken } from '../message-auth.js';
 import { userService } from './service.js';
 
+const personName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(100)
+  .transform((value) => value.normalize('NFC').replace(/\s+/gu, ' '));
+const names = {
+  firstName: personName.nullable().optional(),
+  lastName: personName.nullable().optional(),
+};
 const params = z.object({ userId: userIdSchema });
 const security = [{ apiBearer: [] }];
 const list = createRoute({
@@ -21,6 +31,8 @@ const list = createRoute({
         z.array(
           z.object({
             id: userIdSchema,
+            firstName: z.string().nullable(),
+            lastName: z.string().nullable(),
             preferredPseudo: z.string().nullable(),
             spotifyId: z.string().nullable(),
             aliases: z.array(z.string()),
@@ -47,6 +59,7 @@ const create = createRoute({
       required: true,
       content: json(
         z.strictObject({
+          ...names,
           preferredPseudo: z.string().trim().min(1).max(256),
           spotifyId: z.string().trim().min(1).max(255).nullable().optional(),
         }),
@@ -86,6 +99,31 @@ const spotifyAuth = createRoute({
     ...messageAuthErrors,
   },
 });
+const spotifyLink = createRoute({
+  method: 'post',
+  path: '/v1/users/spotify-link',
+  tags: ['Users'],
+  summary: 'Link a verified Spotify account to a unique unlinked name (trusted caller only)',
+  security,
+  request: {
+    body: {
+      required: true,
+      content: json(
+        z.strictObject({
+          spotifyIds: z.array(z.string().trim().min(1).max(255)).min(1).max(2),
+          firstName: personName,
+          lastName: personName,
+        }),
+      ),
+    },
+  },
+  responses: {
+    200: { description: 'Linked user', content: json(z.object({ id: userIdSchema })) },
+    403: error('Cannot link this account'),
+    ...inputErrors,
+    ...messageAuthErrors,
+  },
+});
 const patch = createRoute({
   method: 'patch',
   path: '/v1/users/{userId}',
@@ -100,6 +138,7 @@ const patch = createRoute({
         z
           .strictObject({
             spotifyId: z.string().trim().min(1).max(255).nullable().optional(),
+            ...names,
             preferredPseudo: z.string().trim().min(1).max(256).nullable().optional(),
           })
           .refine((value) => Object.keys(value).length > 0, 'Provide at least one field.'),
@@ -113,6 +152,8 @@ const patch = createRoute({
         z.object({
           id: userIdSchema,
           spotifyId: z.string().nullable(),
+          firstName: z.string().nullable(),
+          lastName: z.string().nullable(),
           preferredPseudo: z.string().nullable(),
         }),
       ),
@@ -158,6 +199,13 @@ export function registerUserRoutes(app: OpenAPIHono<WorkerEnv>) {
     const { spotifyId, userId } = context.req.valid('json');
     const profile = await userService(context.env.DB).authenticateSpotify(spotifyId, userId);
     if (!profile) return context.json({ error: 'Spotify account is not authorized.' }, 403);
+    return context.json(profile, 200);
+  });
+
+  app.openapi(spotifyLink, async (context) => {
+    const { spotifyIds, firstName, lastName } = context.req.valid('json');
+    const profile = await userService(context.env.DB).linkSpotify(spotifyIds, firstName, lastName);
+    if (!profile) return context.json({ error: 'Cannot link this account.' }, 403);
     return context.json(profile, 200);
   });
 

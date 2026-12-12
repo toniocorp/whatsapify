@@ -1,4 +1,4 @@
-import { Pause, Play, SkipForward, Volume2 } from 'lucide-react';
+import { Pause, Play, Volume2 } from 'lucide-react';
 import {
   type ReactNode,
   createContext,
@@ -40,8 +40,8 @@ type Player = {
   connect(): Promise<boolean>;
   disconnect(): void;
   activateElement(): Promise<void>;
+  pause(): Promise<void>;
   togglePlay(): Promise<void>;
-  nextTrack(): Promise<void>;
   setVolume(volume: number): Promise<void>;
 };
 declare global {
@@ -97,7 +97,12 @@ function spotifyUri(value: string) {
   return undefined;
 }
 
-type PlaybackContext = { play: (uri: string) => Promise<void>; ready: boolean };
+type PlaybackContext = {
+  setCue: (uri: string | null) => void;
+  metadata: <T>(path: string, signal: AbortSignal) => Promise<T>;
+  play: (uri: string) => Promise<void>;
+  ready: boolean;
+};
 const Context = createContext<PlaybackContext | null>(null);
 export function useSpotifyPlayback() {
   const context = useContext(Context);
@@ -114,6 +119,8 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [volume, setVolume] = useState(0.5);
+  const [cue, setCue] = useState<string | null>();
+  const volumeLevel = useRef(0.5);
   const token = useCallback(() => {
     // Ask the server each time: it rechecks the database access list before issuing a token.
     if (!tokenRequest.current)
@@ -188,8 +195,21 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [token]);
 
+  const metadata = useCallback(
+    async <T,>(path: string, signal: AbortSignal): Promise<T> => {
+      const accessToken = await token();
+      const response = await fetch('https://api.spotify.com/v1/' + path, {
+        headers: { Authorization: 'Bearer ' + accessToken },
+        signal: AbortSignal.any([signal, AbortSignal.timeout(3000)]),
+      });
+      if (!response.ok) throw new Error('Spotify metadata unavailable.');
+      return response.json();
+    },
+    [token],
+  );
+
   const play = useCallback(
-    async (value: string) => {
+    async (value: string, signal?: AbortSignal) => {
       const uri = spotifyUri(value);
       if (!uri) {
         setError('This track is not available on Spotify.');
@@ -202,12 +222,15 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       setBusy(true);
       setError('');
       try {
-        await player.current.activateElement();
+        if (!signal) await player.current.activateElement();
+        if (signal?.aborted) return;
         const accessToken = await token();
+        if (signal?.aborted || !device.current) return;
         const response = await fetch(
           `https://api.spotify.com/v1/me/player/play?device_id=${encodeURIComponent(device.current)}`,
           {
             method: 'PUT',
+            signal,
             headers: { Authorization: `Bearer ${accessToken}`, 'Content-Type': 'application/json' },
             body: JSON.stringify(
               uri.startsWith('spotify:track:') ? { uris: [uri] } : { context_uri: uri },
@@ -221,13 +244,54 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
               : 'Spotify could not play this selection. Please try again.',
           );
       } catch (error) {
-        setError(error instanceof Error ? error.message : 'Playback failed.');
+        if (!signal?.aborted) setError(error instanceof Error ? error.message : 'Playback failed.');
       } finally {
-        setBusy(false);
+        if (!signal?.aborted) setBusy(false);
       }
     },
     [token],
   );
+  useEffect(() => {
+    const instance = player.current;
+    if (!ready || !instance || cue === undefined) return;
+    if (cue) {
+      const controller = new AbortController();
+      void play(cue, controller.signal);
+      return () => controller.abort();
+    }
+
+    setBusy(false);
+    setError('');
+    let cancelled = false;
+    let restored = false;
+    let timer: number;
+    const start = performance.now();
+    const fade = async () => {
+      const remaining = Math.max(0, 1 - (performance.now() - start) / 1400);
+      try {
+        await instance.setVolume(volumeLevel.current * remaining);
+      } catch {
+        // Some devices only allow hardware volume control.
+      }
+      if (cancelled) return;
+      if (remaining > 0) {
+        timer = window.setTimeout(fade, 50);
+        return;
+      }
+      await instance.pause().catch(() => {});
+      if (!cancelled) {
+        restored = true;
+        await instance.setVolume(volumeLevel.current).catch(() => {});
+      }
+    };
+    void fade();
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+      if (!restored) void instance.setVolume(volumeLevel.current).catch(() => {});
+    };
+  }, [ready, cue, play]);
+
   const control = async (action: () => Promise<void> | undefined) => {
     try {
       setError('');
@@ -238,7 +302,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   };
   const track = state?.track_window.current_track;
   return (
-    <Context.Provider value={{ play, ready }}>
+    <Context.Provider value={{ play, ready, setCue, metadata }}>
       {children}
       <aside
         aria-label="Spotify player"
@@ -275,24 +339,17 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
           </div>
           <GlassButton
             size="sm"
-            disabled={!ready || !track || busy}
+            disabled={!ready || (!track && !cue) || busy}
             aria-label={(state?.paused ?? true) ? 'Play' : 'Pause'}
             onClick={() =>
               void control(async () => {
+                if (cue && (!track || error)) return play(cue);
                 await player.current?.activateElement();
                 await player.current?.togglePlay();
               })
             }
           >
             {(state?.paused ?? true) ? <Play className="size-4" /> : <Pause className="size-4" />}
-          </GlassButton>
-          <GlassButton
-            size="sm"
-            disabled={!ready || !track || busy}
-            aria-label="Next track"
-            onClick={() => void control(() => player.current?.nextTrack())}
-          >
-            <SkipForward className="size-4" />
           </GlassButton>
           <label className="hidden items-center gap-2 sm:flex">
             <Volume2 aria-hidden="true" className="size-4" />
@@ -307,6 +364,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
               className="w-16 accent-green-500"
               onChange={(event) => {
                 const value = Number(event.target.value);
+                volumeLevel.current = value;
                 setVolume(value);
                 void control(() => player.current?.setVolume(value));
               }}

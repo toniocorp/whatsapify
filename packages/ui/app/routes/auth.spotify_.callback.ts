@@ -2,7 +2,7 @@ import { redirect } from 'react-router';
 import type { LoaderFunctionArgs } from 'react-router';
 
 import { authenticateSpotifyUser } from '@/lib/api.server';
-import { readLogin, setUser, spotifyConfig } from '@/lib/auth.server';
+import { readLogin, setUser, spotifyConfig, startLink } from '@/lib/auth.server';
 import { fetchSpotifyUser } from '@/lib/spotify.server';
 import { SpotifySignInError, encryptToken } from '@/lib/spotify.server';
 
@@ -26,15 +26,34 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
     const user = await fetchSpotifyUser(config, code, verifier, (url, options) =>
       fetch(url, options),
     );
-    const profile = await authenticateSpotifyUser(context.api, {
-      spotifyId: user.spotifyId,
-      token: context.auth?.API_TOKEN,
-    });
-    if (!profile) return redirect('/?login=unauthorized', { headers });
+    let profile: Awaited<ReturnType<typeof authenticateSpotifyUser>>;
+    let authorizedSpotifyId: string | undefined;
+    for (const spotifyId of user.spotifyIds) {
+      profile = await authenticateSpotifyUser(context.api, {
+        spotifyId,
+        token: context.auth?.API_TOKEN,
+      });
+      if (profile) {
+        authorizedSpotifyId = spotifyId;
+        break;
+      }
+    }
+    if (!profile) {
+      headers.set(
+        'Set-Cookie',
+        await startLink(request, config.secret, {
+          name: user.name,
+          spotifyIds: user.spotifyIds,
+          refreshToken: await encryptToken(user.refreshToken, config.secret),
+        }),
+      );
+      return redirect('/auth/spotify/link', { headers });
+    }
     headers.append(
       'Set-Cookie',
       await setUser(request, config.secret, {
-        ...user,
+        name: user.name,
+        spotifyId: authorizedSpotifyId ?? user.spotifyId,
         apiUserId: profile.id,
         refreshToken: await encryptToken(user.refreshToken, config.secret),
         spotifyAuthorized: true,

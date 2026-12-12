@@ -2,6 +2,8 @@ import type { ApiBinding } from './api.server';
 
 export type ManagedUser = {
   id: string;
+  firstName: string | null;
+  lastName: string | null;
   preferredPseudo: string | null;
   spotifyId: string | null;
   aliases: string[];

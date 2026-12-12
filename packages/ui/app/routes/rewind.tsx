@@ -1,6 +1,7 @@
-import { Outlet, data, redirect, useLoaderData } from 'react-router';
+import { Outlet, data, redirect, useLoaderData, useLocation } from 'react-router';
 import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 
+import { MusicCue, closingTrack, introTrack } from '@/components/rewind/music';
 import { SpotifyPlayerProvider } from '@/components/spotify-player';
 import { getRewind } from '@/lib/api.server';
 import { getUser } from '@/lib/auth.server';
@@ -36,9 +37,17 @@ export async function loader({ request, context }: LoaderFunctionArgs) {
 
 export default function Workspace() {
   const { rewind } = useLoaderData<typeof loader>();
+  const panel = useLocation().pathname.split('/').filter(Boolean).pop();
+  const track =
+    panel === 'intro' || panel === 'contribution'
+      ? introTrack
+      : panel === 'artist' || panel === 'shared-artist'
+        ? null
+        : closingTrack;
   return (
     <SpotifyPlayerProvider>
-      <main className="relative z-10 min-h-screen pb-28">
+      {rewind && <MusicCue key={panel} track={track} />}
+      <main className="relative z-10 min-h-dvh">
         {rewind && <Outlet context={{ rewind }} />}
       </main>
     </SpotifyPlayerProvider>

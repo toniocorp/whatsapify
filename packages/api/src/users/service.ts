@@ -1,4 +1,4 @@
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notExists, sql } from 'drizzle-orm';
 import { drizzle } from 'drizzle-orm/d1';
 
 import {
@@ -10,16 +10,22 @@ import {
   users,
 } from '../db/schema.js';
 
+type UserInput = Partial<
+  Pick<typeof users.$inferInsert, 'firstName' | 'lastName' | 'spotifyId' | 'preferredPseudo'>
+>;
+
 export function userService(binding: D1Database) {
   const db = drizzle(binding);
 
   return {
-    async create(input: { spotifyId?: string | null; preferredPseudo?: string | null }) {
+    async create(input: UserInput) {
       const [profile] = await db
         .insert(users)
         .values({
           id: crypto.randomUUID().replaceAll('-', ''),
           spotifyId: input.spotifyId?.trim() ?? null,
+          firstName: input.firstName,
+          lastName: input.lastName,
           preferredPseudo: input.preferredPseudo ?? null,
         })
         .onConflictDoNothing()
@@ -30,6 +36,8 @@ export function userService(binding: D1Database) {
       const rows = await db
         .select({
           id: users.id,
+          firstName: users.firstName,
+          lastName: users.lastName,
           preferredPseudo: users.preferredPseudo,
           spotifyId: users.spotifyId,
           pseudo: userAliases.pseudo,
@@ -46,6 +54,8 @@ export function userService(binding: D1Database) {
         string,
         {
           id: string;
+          firstName: string | null;
+          lastName: string | null;
           preferredPseudo: string | null;
           spotifyId: string | null;
           aliases: string[];
@@ -57,6 +67,8 @@ export function userService(binding: D1Database) {
       for (const row of rows) {
         const user = result.get(row.id) ?? {
           id: row.id,
+          firstName: row.firstName,
+          lastName: row.lastName,
           preferredPseudo: row.preferredPseudo,
           spotifyId: row.spotifyId,
           aliases: [],
@@ -82,10 +94,27 @@ export function userService(binding: D1Database) {
         .where(and(eq(users.spotifyId, spotifyId), userId ? eq(users.id, userId) : undefined))
         .get();
     },
-    async patch(
-      userId: string,
-      input: { spotifyId?: string | null; preferredPseudo?: string | null },
-    ) {
+    async linkSpotify(spotifyIds: string[], firstName: string, lastName: string) {
+      // Count all matches, including linked namesakes, in the same write as the claim.
+      const matches = sql`lower(trim(first_name)) = lower(${firstName.trim()})
+        and lower(trim(last_name)) = lower(${lastName.trim()})`;
+      const [profile] = await db
+        .update(users)
+        .set({ spotifyId: spotifyIds[0] })
+        .where(
+          and(
+            isNull(users.spotifyId),
+            matches,
+            sql`(select count(*) from users where ${matches}) = 1`,
+            notExists(
+              db.select({ id: users.id }).from(users).where(inArray(users.spotifyId, spotifyIds)),
+            ),
+          ),
+        )
+        .returning({ id: users.id });
+      return profile;
+    },
+    async patch(userId: string, input: UserInput) {
       const existing = await db
         .select({ id: users.id })
         .from(users)
@@ -112,6 +141,8 @@ export function userService(binding: D1Database) {
         .returning({
           id: users.id,
           spotifyId: users.spotifyId,
+          firstName: users.firstName,
+          lastName: users.lastName,
           preferredPseudo: users.preferredPseudo,
         });
       return profile ? { status: 'updated' as const, profile } : { status: 'conflict' as const };

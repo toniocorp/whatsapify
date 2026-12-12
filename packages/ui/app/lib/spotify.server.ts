@@ -111,9 +111,17 @@ export async function fetchSpotifyUser(
     'profile',
   );
   const spotifyId = profile.account_id ?? profile.id;
-  if (!spotifyId || typeof refreshToken !== 'string' || !refreshToken)
+  const spotifyIds = [profile.account_id, profile.id].filter(
+    (id, index, ids): id is string => typeof id === 'string' && Boolean(id) && ids.indexOf(id) === index,
+  );
+  if (!spotifyId || !spotifyIds.length || typeof refreshToken !== 'string' || !refreshToken)
     throw new SpotifySignInError('profile');
-  return { spotifyId, name: profile.display_name?.slice(0, 100) || 'Spotify user', refreshToken };
+  return {
+    spotifyId,
+    spotifyIds,
+    name: profile.display_name?.slice(0, 100) || 'Spotify user',
+    refreshToken,
+  };
 }
 
 // Refresh credentials are encrypted before being placed in the signed HttpOnly session.

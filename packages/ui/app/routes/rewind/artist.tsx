@@ -1,3 +1,4 @@
+import { MusicCue, useArtistTrack } from "@/components/rewind/music";
 import { useLocation, useNavigate, useOutletContext } from "react-router";
 
 import { Panel } from "@/components/panel";
@@ -14,6 +15,7 @@ export default function ArtistRoute() {
   const navigate = useNavigate();
   const location = useLocation();
   const userTopArtist = rewind.userArtists[0];
+  const track = useArtistTrack(userTopArtist?.spotifyUrl ?? null, rewind.userArtistTrackId);
   const artistPlacement = userTopArtist
     ? rewind.userArtists.findIndex(
         (artist) => artist.name === userTopArtist.name,
@@ -51,6 +53,7 @@ export default function ArtistRoute() {
         </h2>
       </Panel.Stage>
       <Panel.Stage keepOnScreen transition={fade}>
+        <MusicCue track={track} />
         <h2 className="mt-3 max-w-208 label text-balance">
           {userTopArtist?.name ?? "still a mystery"}!
         </h2>

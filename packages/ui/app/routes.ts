@@ -3,6 +3,7 @@ import { type RouteConfig, index, route } from '@react-router/dev/routes';
 export default [
   index('routes/_index.tsx'),
   route('auth/spotify', 'routes/auth.spotify.ts'),
+  route('auth/spotify/link', 'routes/auth.spotify_.link.tsx'),
   route('auth/spotify/callback', 'routes/auth.spotify_.callback.ts'),
   route('rewind', 'routes/rewind.tsx', [
     index('routes/rewind/index.tsx'),

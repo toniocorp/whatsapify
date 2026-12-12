@@ -18,6 +18,8 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   spotifyId: text('spotify_id').unique(),
   preferredPseudo: text('preferred_pseudo'),
+  firstName: text('first_name'),
+  lastName: text('last_name'),
 });
 
 export const userAliases = sqliteTable(

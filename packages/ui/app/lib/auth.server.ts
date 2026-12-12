@@ -23,7 +23,8 @@ export type User = {
   apiUserId: string;
   spotifyAuthorized: true;
 };
-type LoginState = { state: string; verifier: string; expiresAt: number };
+type PendingLink = Pick<User, 'name' | 'refreshToken'> & { spotifyIds: string[] };
+type LoginState = { pending?: PendingLink; state: string; verifier: string; expiresAt: number };
 type UserSession = { user: User; expiresAt: number };
 
 function sessionStorage(request: Request, secret: string) {
@@ -169,4 +170,23 @@ export async function readLogin(request: Request, secret: string) {
     verifier: session.get('verifier'),
     expiredCookie: await storage.destroySession(session),
   };
+}
+
+export async function startLink(request: Request, secret: string, pending: PendingLink) {
+  const storage = oauthStorage(request, secret);
+  const session = await storage.getSession();
+  session.set('pending', pending);
+  session.set('expiresAt', Date.now() + oauthMaxAge * 1000);
+  return storage.commitSession(session);
+}
+
+export async function readLink(request: Request, env: AuthBindings) {
+  const secret = sessionSecret(env);
+  if (!secret) return;
+  const storage = oauthStorage(request, secret);
+  const session = await storage.getSession(request.headers.get('Cookie'));
+  const pending = session.get('pending');
+  const expiresAt = session.get('expiresAt');
+  if (!pending || typeof expiresAt !== 'number' || expiresAt <= Date.now()) return;
+  return { pending, secret, expiredCookie: await storage.destroySession(session) };
 }

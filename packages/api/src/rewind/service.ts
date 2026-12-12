@@ -97,12 +97,12 @@ export function rewindService(binding: D1Database) {
       // first/default chat instead of combining every chat.
       const selectedChat = chatId
         ? await db
-            .select({ id: chats.id, name: chats.name })
+            .select({ id: chats.id, name: chats.name, playlistId: chats.spotifyPlaylistId })
             .from(chats)
             .where(eq(chats.id, chatId))
             .get()
         : await db
-            .select({ id: chats.id, name: chats.name })
+            .select({ id: chats.id, name: chats.name, playlistId: chats.spotifyPlaylistId })
             .from(chats)
             .orderBy(chats.id)
             .limit(1)
@@ -270,6 +270,21 @@ export function rewindService(binding: D1Database) {
             spotifyUrl: artistMeta.get(name)?.spotifyUrl ?? null,
           }))
         : [];
+      // Fallback when Spotify cannot rank the artist in the listener's market.
+      const userTracks = currentUserId ? trackCountsByUser.get(currentUserId) : undefined;
+      const userArtistTrackId =
+        userArtists[0] && userTracks
+          ? (storedTracks
+              .filter(
+                (track) =>
+                  userTracks.has(track.id) &&
+                  trackInfo.get(track.id)?.some((artist) => artist.name === userArtists[0].name),
+              )
+              .sort((a, b) => b.popularity - a.popularity)[0]?.id ??
+            [...userTracks.keys()].find((id) =>
+              trackInfo.get(id)?.some((artist) => artist.name === userArtists[0].name),
+            ))
+          : undefined;
       const sharedArtistTracks = topArtists[0]
         ? trackOccurrences.flatMap((occurrence) => {
             const isSharedArtist = (trackInfo.get(occurrence.trackId) ?? []).some(
@@ -286,6 +301,7 @@ export function rewindService(binding: D1Database) {
             ];
           })
         : [];
+      sharedArtistTracks.sort((a, b) => a.sharedAt.localeCompare(b.sharedAt));
       const allTracks = allTrackOccurrences.map((occurrence) => ({
         name: trackNames.get(occurrence.trackId) ?? occurrence.trackId,
         artists: (trackInfo.get(occurrence.trackId) ?? [{ name: 'Unknown artist' }]).map(
@@ -317,6 +333,8 @@ export function rewindService(binding: D1Database) {
       return {
         year,
         availableYears,
+        playlistId: selectedChat?.playlistId ?? null,
+        userArtistTrackId: userArtistTrackId ?? null,
         chatName: selectedChat?.name ?? 'Your WhatsApp channel',
         user: {
           name: current?.name ?? 'You',

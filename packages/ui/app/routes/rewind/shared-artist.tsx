@@ -1,3 +1,4 @@
+import { MusicCue } from "@/components/rewind/music";
 import { useLocation, useNavigate, useOutletContext } from "react-router";
 
 import { Panel } from "@/components/panel";
@@ -41,6 +42,7 @@ export default function SharedArtistRoute() {
         </h2>
       </Panel.Stage>
       <Panel.Stage keepOnScreen transition={fade}>
+        <MusicCue track={rewind.sharedArtistTracks[0]?.spotifyUrl ?? null} />
         <h2 className="mt-3 max-w-208 label text-balance">
           {sharedArtist?.name ?? "still a mystery"}!
         </h2>

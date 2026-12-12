@@ -84,6 +84,8 @@ export async function action({ request, context }: ActionFunctionArgs) {
         '/v1/users' + (intent === 'create' ? '' : '/' + id),
         intent === 'create' ? 'POST' : 'PATCH',
         {
+          firstName: field('firstName') || null,
+          lastName: field('lastName') || null,
           preferredPseudo: field('preferredPseudo') || null,
           spotifyId: field('spotifyId') || null,
         },
@@ -246,7 +248,14 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
   const [query, setQuery] = useState('');
   const create = useFetcher<typeof action>();
   const visible = users.filter((user) =>
-    [user.preferredPseudo, user.spotifyId, ...user.aliases]
+    [
+      user.firstName,
+      user.lastName,
+      [user.firstName, user.lastName].join(' '),
+      user.preferredPseudo,
+      user.spotifyId,
+      ...user.aliases,
+    ]
       .join(' ')
       .toLowerCase()
       .includes(query.toLowerCase()),
@@ -262,8 +271,9 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
         </p>
       </div>
       <p className="text-muted-foreground mt-2 text-sm">
-        Set a Spotify ID to grant access. Clear it to revoke access. Link message profiles to bring
-        a person’s history together.
+        Set a Spotify ID for direct access. With both names and no Spotify ID, anyone who knows the
+        name can claim the profile through Spotify. To revoke access, clear the ID and at least one
+        name.
       </p>
       {error && (
         <p role="alert" className="mt-4">
@@ -274,6 +284,7 @@ function UserManagement({ users, error }: { users: ManagedUser[]; error: string 
         <summary className="cursor-pointer font-semibold">Create a user</summary>
         <create.Form method="post" className="mt-4 grid gap-4 sm:grid-cols-2">
           <input type="hidden" name="intent" value="create" />
+          <NameFields />
           <label className="text-sm">
             Display name
             <input className={inputStyle} name="preferredPseudo" required maxLength={256} />
@@ -338,13 +349,18 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
           {user.preferredPseudo || user.aliases[0] || user.spotifyId || 'Unnamed user'}
         </h3>
         <span className="text-muted-foreground text-xs">
-          {user.spotifyId ? 'Access granted' : 'No application access'} · {user.messageCount}{' '}
-          messages
+          {user.spotifyId
+            ? 'Access granted'
+            : user.firstName && user.lastName
+              ? 'Awaiting Spotify link'
+              : 'No application access'}{' '}
+          · {user.messageCount} messages
         </span>
       </div>
       <p className="text-muted-foreground mt-1 font-mono text-xs break-all">{user.id}</p>
       <save.Form method="post" className="mt-4 grid gap-4 sm:grid-cols-2">
         <input type="hidden" name="intent" value="save-user" />
+        <NameFields user={user} />
         <input type="hidden" name="id" value={user.id} />
         <label className="text-sm">
           Display name
@@ -363,7 +379,7 @@ function UserCard({ user, users }: { user: ManagedUser; users: ManagedUser[] }) 
             type="text"
             defaultValue={user.spotifyId ?? ''}
             maxLength={254}
-            placeholder="No access until configured"
+            placeholder="Optional"
           />
         </label>
         <div className="sm:col-span-2">
@@ -546,5 +562,30 @@ function PlaylistCard({ chat }: { chat: ManagedChat }) {
         </>
       )}
     </Card>
+  );
+}
+
+function NameFields({ user }: { user?: ManagedUser }) {
+  return (
+    <>
+      <label className="text-sm">
+        First name
+        <input
+          className={inputStyle}
+          name="firstName"
+          defaultValue={user?.firstName ?? ''}
+          maxLength={100}
+        />
+      </label>
+      <label className="text-sm">
+        Last name
+        <input
+          className={inputStyle}
+          name="lastName"
+          defaultValue={user?.lastName ?? ''}
+          maxLength={100}
+        />
+      </label>
+    </>
   );
 }

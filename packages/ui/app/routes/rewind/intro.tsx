@@ -1,3 +1,4 @@
+import { PlaylistVignette } from '@/components/rewind/music';
 import { useLocation, useNavigate, useOutletContext } from 'react-router';
 
 import { Panel } from '@/components/panel';
@@ -35,6 +36,7 @@ export default function IntroRoute() {
       }
     >
       <Panel.Stage keepOnScreen>
+        <PlaylistVignette playlistId={rewind.playlistId} />
         <h1 className="mt-3 max-w-[52rem] title text-balance">
           What a busy year for
           <br />
