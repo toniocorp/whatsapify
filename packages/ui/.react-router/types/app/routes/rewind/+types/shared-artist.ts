@@ -13,6 +13,9 @@ type Matches = | [{
   id: "root";
   module: typeof import("../../../root.js");
 }, {
+  id: "routes/playback";
+  module: typeof import("../../playback.js");
+}, {
   id: "routes/rewind";
   module: typeof import("../../rewind.js");
 }, {

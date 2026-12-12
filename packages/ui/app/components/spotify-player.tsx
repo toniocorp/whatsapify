@@ -104,6 +104,7 @@ function cueUri(cue: PlaybackCue) {
 }
 
 type PlaybackContext = {
+  endRewind: () => void;
   setCue: (cue: PlaybackCue | null) => void;
   metadata: <T>(path: string, signal: AbortSignal) => Promise<T>;
   play: (uri: string) => Promise<void>;
@@ -123,8 +124,9 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const selection = useRef<AbortController | null>(null);
   const [selectedUri, setSelectedUri] = useState<string>();
   const tokenRequest = useRef<Promise<string> | null>(null);
+  const connecting = useRef(true);
   const [connection, setConnection] = useState(0);
-  const pending = useRef<string | null>(null);
+  const pending = useRef<{ uri: string; retry: boolean } | null>(null);
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<PlaybackState | null>(null);
   const [error, setError] = useState('');
@@ -150,10 +152,12 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     return tokenRequest.current;
   }, []);
   useEffect(() => {
+    connecting.current = true;
     let disposed = false;
     let instance: Player | undefined;
     const timeout = window.setTimeout(() => {
       if (disposed || device.current) return;
+      connecting.current = false;
       pending.current = null;
       setBusy(false);
       setError('Spotify did not connect. Select a track to try again.');
@@ -176,6 +180,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
         instance.addListener('ready', ({ device_id }: { device_id: string }) => {
           if (disposed) return;
           window.clearTimeout(timeout);
+          connecting.current = false;
           activeDevice.current = null;
           device.current = device_id;
           setReady(true);
@@ -239,7 +244,8 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   );
 
   const reconnect = useCallback((uri: string) => {
-    pending.current = uri;
+    pending.current = { uri, retry: true };
+    connecting.current = true;
     device.current = null;
     setReady(false);
     setState(null);
@@ -257,7 +263,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       }
       setSelectedUri(uri);
       if (!player.current || !device.current) {
-        if (pending.current) pending.current = uri;
+        if (connecting.current) pending.current = { uri, retry: false };
         else reconnect(uri);
         return;
       }
@@ -284,7 +290,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
       setBusy(true);
       setError('');
       try {
-        if (!signal) await player.current.activateElement();
+        if (!signal && activeDevice.current !== device.current) await instance.activateElement();
         requestSignal.throwIfAborted();
         let accessToken = await token();
         const send = async (path: string, body: object) => {
@@ -392,10 +398,10 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     const queued = pending.current;
     pending.current = null;
     // A Rewind stage may have changed while the SDK was reconnecting.
-    const next = cue === undefined ? queued : cue;
+    const next = cue === undefined ? queued?.uri : cue;
     if (next) {
       const controller = new AbortController();
-      void play(next, controller.signal, queued === cueUri(next));
+      void play(next, controller.signal, queued?.retry && queued.uri === cueUri(next));
       return () => controller.abort();
     }
 
@@ -433,6 +439,15 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [ready, cue, play]);
 
+  const endRewind = useCallback(() => {
+    // Drop automatic cues and pending retries without unregistering the SDK device.
+    selection.current?.abort();
+    pending.current = null;
+    setCue(undefined);
+    setSelectedUri(undefined);
+    if (playingUri.current) void player.current?.pause().catch(() => {});
+  }, []);
+
   const control = async (action: () => Promise<void> | undefined) => {
     try {
       setError('');
@@ -444,7 +459,7 @@ export function SpotifyPlayerProvider({ children }: { children: ReactNode }) {
   const track = state?.track_window.current_track;
   const retryUri = !track || (error && state?.paused) ? (cue ?? selectedUri) : undefined;
   return (
-    <Context.Provider value={{ play, ready, setCue, metadata }}>
+    <Context.Provider value={{ play, ready, setCue, endRewind, metadata }}>
       {children}
       <aside
         aria-label="Spotify player"

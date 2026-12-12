@@ -2,7 +2,6 @@ import { Outlet, data, redirect, useLoaderData, useLocation } from 'react-router
 import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 
 import { MusicCue, closingTrack, introTrack } from '@/components/rewind/music';
-import { SpotifyPlayerProvider } from '@/components/spotify-player';
 import { getRewind } from '@/lib/api.server';
 import { getUser } from '@/lib/auth.server';
 
@@ -45,11 +44,11 @@ export default function Workspace() {
         ? null
         : closingTrack;
   return (
-    <SpotifyPlayerProvider>
+    <>
       {rewind && <MusicCue key={panel} track={track} />}
       <main className="relative z-10 min-h-dvh">
         {rewind && <Outlet context={{ rewind }} />}
       </main>
-    </SpotifyPlayerProvider>
+    </>
   );
 }

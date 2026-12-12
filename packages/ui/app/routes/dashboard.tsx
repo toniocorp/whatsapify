@@ -8,7 +8,7 @@ import {
   useReactTable,
 } from '@tanstack/react-table';
 import { ArrowLeft, ChevronDown, LogOut, Music2, Play, ShieldCheck, Users } from 'lucide-react';
-import { type MouseEvent, useMemo, useState } from 'react';
+import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import { Link, data, redirect, useLoaderData } from 'react-router';
 import type { HeadersFunction, LoaderFunctionArgs, MetaFunction } from 'react-router';
 
@@ -23,7 +23,7 @@ import {
   GlassPopoverTitle,
   GlassPopoverTrigger,
 } from '@/components/liquid-glass/glass-popover';
-import { SpotifyPlayerProvider, useSpotifyPlayback } from '@/components/spotify-player';
+import { useSpotifyPlayback } from '@/components/spotify-player';
 import { SpotifyPlaylistButton } from '@/components/spotify-playlist-button';
 import { Particles } from '@/components/ui/particles';
 import { getRewind } from '@/lib/api.server';
@@ -267,15 +267,8 @@ function TrackTable({ tracks }: { tracks: TrackRow[] }) {
 }
 
 export default function Dashboard() {
-  return (
-    <SpotifyPlayerProvider>
-      <DashboardContent />
-    </SpotifyPlayerProvider>
-  );
-}
-
-function DashboardContent() {
-  const { play } = useSpotifyPlayback();
+  const { play, endRewind } = useSpotifyPlayback();
+  useEffect(endRewind, [endRewind]);
   const { rewind, name, isAdmin } = useLoaderData<typeof loader>();
 
   if (!rewind) {
